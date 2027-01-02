@@ -987,4 +987,4 @@ def test_noix_veau_muscade_not_walnut():
 def test_render_html_labels():
     from menu_translate import render_html
     m=base_menu(); m["sections"][0]["items"][0].update(image_url="https://example.com/a.jpg",image_source="official")
-    h=render_html(m); assert "官方图" in h
+    h=render_html(m); assert "真实图·官方" in h
