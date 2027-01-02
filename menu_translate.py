@@ -1002,7 +1002,7 @@ def render_pdf(menu,categories,out):
         c.setFillColor(NAVY);c.setFont("CJK",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
         c.setStrokeColor(GOLD);c.setLineWidth(1.2);c.line(15*mm,y-2*mm,W-15*mm,y-2*mm);y-=8*mm
         for it in sec["items"]:
-            if y<64*mm:newpage()
+            if y<80*mm:newpage()
             x=15*mm+col*92*mm
             from reportlab.pdfbase.pdfmetrics import stringWidth as _sw
             _tx=x+41*mm if it.get("image_url") else x+4*mm;_tw=(x+84*mm)-_tx
