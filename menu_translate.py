@@ -998,7 +998,7 @@ def render_pdf(menu,categories,out):
         nonlocal y,col;c.showPage();bg();y=H-18*mm;col=0
     for sec in menu["sections"]:
         if col: y-=globals().pop("_rowh",52*mm)+6*mm;col=0
-        if y<30*mm:newpage()
+        if y<70*mm:newpage()
         c.setFillColor(NAVY);c.setFont("CJK",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
         c.setStrokeColor(GOLD);c.setLineWidth(1.2);c.line(15*mm,y-2*mm,W-15*mm,y-2*mm);y-=8*mm
         for it in sec["items"]:
