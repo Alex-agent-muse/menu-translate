@@ -976,19 +976,19 @@ def render_pdf(menu,categories,out):
         from reportlab.lib.colors import HexColor,white
         from reportlab.pdfgen import canvas
         from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        from reportlab.pdfbase.ttfonts import TTFont
         import urllib.request,tempfile,os,io
         from PIL import Image
     except ImportError:
         print("FAIL: render-pdf needs reportlab+Pillow",file=sys.stderr); return 3
-    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+    pdfmetrics.registerFont(TTFont("CJK","/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf")) if os.path.exists("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf") else (_ for _ in ()).throw(SystemExit("FAIL CJK font not found"))
     W,H=A4;c=canvas.Canvas(out,pagesize=A4)
     NAVY=HexColor("#1a2a4a");GOLD=HexColor("#c9a227");BG=HexColor("#faf7f0");GREY=HexColor("#666666")
     def bg():
         c.setFillColor(BG);c.rect(0,0,W,H,stroke=0,fill=1)
     bg();c.setFillColor(NAVY);c.rect(0,H-32*mm,W,32*mm,stroke=0,fill=1)
-    c.setFillColor(white);c.setFont("STSong-Light",20);c.drawCentredString(W/2,H-16*mm,menu.get("restaurant",""))
-    c.setFillColor(GOLD);c.setFont("STSong-Light",11)
+    c.setFillColor(white);c.setFont("CJK",20);c.drawCentredString(W/2,H-16*mm,menu.get("restaurant",""))
+    c.setFillColor(GOLD);c.setFont("CJK",11)
     r=menu.get("google_rating");c.drawCentredString(W/2,H-24*mm,"完整配图菜单 · Google "+(_fmt_price(r) if r is not None else "未查")+(" ⚠<4提醒" if r is not None and float(r)<4 else ""))
     y=H-42*mm;cur=menu["currency"].strip();col=0
     def newpage():
@@ -996,7 +996,7 @@ def render_pdf(menu,categories,out):
     for sec in menu["sections"]:
         if col: y-=46*mm;col=0
         if y<30*mm:newpage()
-        c.setFillColor(NAVY);c.setFont("STSong-Light",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
+        c.setFillColor(NAVY);c.setFont("CJK",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
         c.setStrokeColor(GOLD);c.setLineWidth(1.2);c.line(15*mm,y-2*mm,W-15*mm,y-2*mm);y-=8*mm
         for it in sec["items"]:
             if y<52*mm:newpage()
@@ -1014,10 +1014,11 @@ def render_pdf(menu,categories,out):
             tx=x+41*mm if it.get("image_url") else x+4*mm
             price=it.get("price_text") or (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
             ann="".join(_annotation_label(cc,d) for cc,d,_ in detect_annotations(it,categories))
-            c.setFillColor(NAVY);c.setFont("STSong-Light",10);c.drawString(tx,y-6*mm,it["zh"][:16])
-            c.setFillColor(GREY);c.setFont("STSong-Light",7.5);c.drawString(tx,y-11*mm,it["original"][:34])
-            c.setFillColor(GOLD);c.setFont("STSong-Light",11);c.drawString(tx,y-18*mm,price)
-            c.setFillColor(HexColor("#2e7d32") if "真实" in badge else HexColor("#b26a00"));c.setFont("STSong-Light",7.5)
+            c.setFillColor(NAVY);c.setFont("CJK",10);c.drawString(tx,y-6*mm,it["zh"][:12])
+            if len(it["zh"])>12:c.drawString(tx,y-10*mm,it["zh"][12:24])
+            c.setFillColor(GREY);c.setFont("CJK",7.5);c.drawString(tx,y-14*mm,it["original"][:28])
+            c.setFillColor(GOLD);c.setFont("CJK",11);c.drawString(tx,y-18*mm,price)
+            c.setFillColor(HexColor("#2e7d32") if "真实" in badge else HexColor("#b26a00"));c.setFont("CJK",7.5)
             c.drawString(tx,y-24*mm,badge+(" "+ann if ann else "")+(f" ({it['note']})" if it.get("note") else ""))
             col+=1
             if col==2:col=0;y-=46*mm
