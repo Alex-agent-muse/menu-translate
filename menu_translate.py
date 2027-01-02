@@ -1017,13 +1017,24 @@ def render_pdf(menu,categories,out):
             tx=x+41*mm if it.get("image_url") else x+4*mm
             price=it.get("price_text") or (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
             ann="".join(_annotation_label(cc,d) for cc,d,_ in detect_annotations(it,categories))
-            c.setFillColor(NAVY);c.setFont("CJK",10);c.drawString(tx,y-6*mm,it["zh"][:12])
-            if len(it["zh"])>12:c.drawString(tx,y-10*mm,it["zh"][12:])
-            c.setFillColor(GREY);c.setFont("CJK",7.5);c.drawString(tx,y-14*mm,it["original"][:28])
-            if len(it["original"])>28:c.drawString(tx,y-17*mm,it["original"][28:])
-            c.setFillColor(GOLD);c.setFont("CJK",11);c.drawString(tx,y-18*mm,price)
-            c.setFillColor(HexColor("#2e7d32") if "真实" in badge else HexColor("#b26a00"));c.setFont("CJK",7.5)
-            c.drawString(tx,y-24*mm,badge+(" "+ann if ann else "")+(f" ({it['note']})" if it.get("note") else ""))
+            from reportlab.pdfbase.pdfmetrics import stringWidth
+            tw=(x+84*mm)-tx
+            def wrap(t,sz):
+                lines=[];cur2=""
+                for ch in t:
+                    if stringWidth(cur2+ch,"CJK",sz)>tw and cur2:lines.append(cur2);cur2=ch
+                    else:cur2+=ch
+                if cur2:lines.append(cur2)
+                return lines
+            yy=y-6*mm
+            c.setFillColor(NAVY)
+            for ln in wrap(it["zh"],10):c.setFont("CJK",10);c.drawString(tx,yy,ln);yy-=4*mm
+            c.setFillColor(GREY)
+            for ln in wrap(it["original"],7.5):c.setFont("CJK",7.5);c.drawString(tx,yy,ln);yy-=3.2*mm
+            c.setFillColor(GOLD);c.setFont("CJK",11);c.drawString(tx,yy-1*mm,price);yy-=6*mm
+            c.setFillColor(HexColor("#2e7d32") if "真实" in badge else HexColor("#b26a00"))
+            for ln in wrap(badge+(" "+ann if ann else "")+(f" ({it['note']})" if it.get("note") else ""),7.5):
+                c.setFont("CJK",7.5);c.drawString(tx,yy,ln);yy-=3.2*mm
             col+=1
             if col==2:col=0;y-=46*mm
         if col:y-=46*mm;col=0
