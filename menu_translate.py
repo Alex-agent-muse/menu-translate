@@ -1031,7 +1031,9 @@ def render_pdf(menu,categories,out):
             for ln in wrap(it["zh"],10):c.setFont("CJK",10);c.drawString(tx,yy,ln);yy-=4*mm
             c.setFillColor(GREY)
             for ln in wrap(it["original"],7.5):c.setFont("CJK",7.5);c.drawString(tx,yy,ln);yy-=3.2*mm
-            c.setFillColor(GOLD);c.setFont("CJK",11);c.drawString(tx,yy-1*mm,price);yy-=6*mm
+            c.setFillColor(GOLD)
+            for ln in wrap(price,11):c.setFont("CJK",11);c.drawString(tx,yy-1*mm,ln);yy-=5*mm
+            yy-=1*mm
             c.setFillColor(HexColor("#2e7d32") if "真实" in badge else HexColor("#b26a00"))
             for ln in wrap(badge+(" "+ann if ann else "")+(f" ({it['note']})" if it.get("note") else ""),7.5):
                 c.setFont("CJK",7.5);c.drawString(tx,yy,ln);yy-=3.2*mm
