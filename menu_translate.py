@@ -997,14 +997,14 @@ def render_pdf(menu,categories,out):
     def newpage():
         nonlocal y,col;c.showPage();bg();y=H-18*mm;col=0
     for sec in menu["sections"]:
-        if col: y-=46*mm;col=0
+        if col: y-=58*mm;col=0
         if y<30*mm:newpage()
         c.setFillColor(NAVY);c.setFont("CJK",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
         c.setStrokeColor(GOLD);c.setLineWidth(1.2);c.line(15*mm,y-2*mm,W-15*mm,y-2*mm);y-=8*mm
         for it in sec["items"]:
-            if y<52*mm:newpage()
+            if y<64*mm:newpage()
             x=15*mm+col*92*mm
-            c.setFillColor(white);c.roundRect(x,y-38*mm,86*mm,40*mm,3*mm,stroke=0,fill=1)
+            c.setFillColor(white);c.roundRect(x,y-50*mm,86*mm,52*mm,3*mm,stroke=0,fill=1)
             badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
             if it.get("image_url"):
                 try:
@@ -1038,8 +1038,8 @@ def render_pdf(menu,categories,out):
             for ln in wrap(badge+(" "+ann if ann else "")+(f" ({it['note']})" if it.get("note") else ""),7.5):
                 c.setFont("CJK",7.5);c.drawString(tx,yy,ln);yy-=3.2*mm
             col+=1
-            if col==2:col=0;y-=46*mm
-        if col:y-=46*mm;col=0
+            if col==2:col=0;y-=58*mm
+        if col:y-=58*mm;col=0
         y-=4*mm
     c.save();print(out);return 0
 
