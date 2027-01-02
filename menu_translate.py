@@ -960,7 +960,7 @@ def render_html(menu,categories=()):
     for sec in menu["sections"]:
         out.append(f"<h4>{_h.escape(sec['title_zh'])} {_h.escape(sec['title_original'])}</h4><div class=g>")
         for it in sec["items"]:
-            price=_h.escape(it["price_text"]) if it.get("price_text") else (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
+            price=_h.escape(it["price_text"]) if it.get("price_text") else (f"{_h.escape(cur)}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
             ann=_h.escape("".join(_annotation_label(c,d) for c,d,_ in detect_annotations(it,categories)))
             img=f"<img src=\"{_h.escape(it['image_url'],quote=True)}\">" if it.get("image_url") else ""
             badge=f" <span class=b>{IMAGE_SOURCE_LABEL[it['image_source']]}</span>" if it.get("image_url") else " <span class=b>无图</span>"
@@ -1014,7 +1014,7 @@ def main(argv):
             print(f"FAIL: {e}", file=sys.stderr)
         return 3
     try:
-        if command == "render-html" and "expected_count" not in menu:
+        if command == "render-html" and menu.get("expected_count") is None:
             print("FAIL: render-html requires top-level expected_count",file=sys.stderr); return 3
         if command == "render-html":
             sys.stdout.write(render_html(menu, categories))
