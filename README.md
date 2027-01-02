@@ -102,3 +102,5 @@ MIT License.
 `render-html menu.json [--config config.json]` 输出完整配图菜单 HTML。每道菜可带 `image_url` + `image_source`（official/restaurant 均真实图优先采用 / similar 想象同类图须区分标注），渲染时逐图标注来源，无图菜标注「无图」不静默省略；expected_count 校验保证全列。
 
 配图菜单是可选功能：默认先给纯文本菜单，并提示用户可再给带图版本；只有用户明确说要带图时才 render-html。真实图（官方/本店实拍）优先，想象同类图须标注区分。
+
+配图输出用 PDF：`render-pdf menu.json -o menu.pdf`（需 reportlab+Pillow），图片压缩嵌入，逐图标真实图/想象同类图。

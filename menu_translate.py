@@ -969,9 +969,50 @@ def render_html(menu,categories=()):
         out.append("</div>")
     out.append("</div>"); return "\n".join(out)
 
+def render_pdf(menu,categories,out):
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.pdfgen import canvas
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        import urllib.request, tempfile, os
+    except ImportError:
+        print("FAIL: render-pdf needs reportlab (pip install reportlab)",file=sys.stderr); return 3
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+    c=canvas.Canvas(out,pagesize=A4); W,H=A4; y=H-15*mm
+    def line(t,size=11,bold=False):
+        nonlocal y
+        if y<18*mm: c.showPage(); y=H-15*mm
+        c.setFont("STSong-Light",size); c.drawString(15*mm,y,t[:90]); y-= (size+4)*0.45*mm*2
+    line(f"{menu.get('restaurant','')} 完整配图菜单",16)
+    r=menu.get("google_rating"); line(f"Google 评分 {r}" + (" ⚠<4" if r is not None and float(r)<4 else ""))
+    cur=menu["currency"].strip()
+    for sec in menu["sections"]:
+        y-=4*mm; line(f"{sec['title_zh']} {sec['title_original']}",13)
+        for it in sec["items"]:
+            price=it.get("price_text") or (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
+            ann="".join(_annotation_label(cc,d) for cc,d,_ in detect_annotations(it,categories))
+            badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
+            if it.get("image_url"):
+                if y<55*mm: c.showPage(); y=H-15*mm
+                try:
+                    req=urllib.request.Request(it["image_url"],headers={"User-Agent":"Mozilla/5.0"})
+                    data=urllib.request.urlopen(req,timeout=15).read()
+                    with tempfile.NamedTemporaryFile(delete=False,suffix=".jpg") as f: tmp=f.name
+                    from PIL import Image; import io
+                    im=Image.open(io.BytesIO(data)).convert("RGB"); im.thumbnail((600,600)); im.save(tmp,quality=75)
+                    c.drawImage(tmp,15*mm,y-32*mm,width=45*mm,height=32*mm,preserveAspectRatio=True,mask="auto"); os.unlink(tmp)
+                except Exception: pass
+                c.setFont("STSong-Light",11); c.drawString(63*mm,y-8*mm,f"{it['original']} {it['zh']} {price}{ann} [{badge}]"[:70]); y-=36*mm
+            else:
+                line(f"{it['original']} {it['zh']} {price}{ann} [{badge}]")
+    c.save(); print(out); return 0
+
 def main(argv):
     args = argv[1:]
-    if not args or args[0] not in ("render", "check", "render-html"):
+    if not args or args[0] not in ("render", "check", "render-html", "render-pdf"):
         print(__doc__, file=sys.stderr)
         return 3
     command, rest = args[0], args[1:]
@@ -982,6 +1023,8 @@ def main(argv):
                 and config_path is None:
             config_path = rest[i + 1]
             i += 2
+        elif rest[i] in ("-o","--output") and i+1 < len(rest):
+            globals()["_OUT"]=rest[i+1]; i+=2
         elif menu_path is None and not rest[i].startswith("--"):
             menu_path = rest[i]
             i += 1
@@ -1014,8 +1057,10 @@ def main(argv):
             print(f"FAIL: {e}", file=sys.stderr)
         return 3
     try:
-        if command == "render-html" and menu.get("expected_count") is None:
+        if command in ("render-html","render-pdf") and menu.get("expected_count") is None:
             print("FAIL: render-html requires top-level expected_count",file=sys.stderr); return 3
+        if command == "render-pdf":
+            return render_pdf(menu,categories,globals().get("_OUT","menu.pdf"))
         if command == "render-html":
             sys.stdout.write(render_html(menu, categories))
         elif command == "render":
