@@ -1016,7 +1016,7 @@ def render_pdf(menu,categories,out):
             _h=max(40*mm,10*mm+_nl(it["zh"],10)*4*mm+_nl(it["original"],7.5)*3.2*mm+_nl(_price,11)*5*mm+_nl(_badge+_ann+(it.get("note") or ""),7.5)*3.2*mm)
             globals()["_rowh"]=max(globals().get("_rowh",0),_h)
             if y-_h+2*mm<12*mm:
-                newpage()
+                newpage();x=15*mm
             c.setFillColor(white);c.roundRect(x,y-_h+2*mm,86*mm,_h,3*mm,stroke=0,fill=1)
             badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
             if it.get("image_url"):
