@@ -96,3 +96,7 @@ pytest tests/ -q
 覆盖：无配置不标注、启用海鲜标注、启用乳糖/麸质/坚果/蛋/大豆/辣预设、自定义类别、预设改 label/加词（id+keywords 为预设加词）、多类别连标、人工覆盖（标/取消/指定成分/未启用预设忽略/未知类别报错/预设改名后旧 id 报错）、配置校验（未知预设/重复 id/缺 label/缺 keywords/关键词折叠为空）、海鲜检测（英/法/中、复合词、隐含成分「可能含」档、ingredients 隐藏成分、词边界与误报收紧、通用词末尾跨语言）、原文对照与中文校验（含豁免）、expected_count 对账与 PASS 行声称（含部分分组声明不声称没删）、豁免列出计数、分组输出、价格缺失/null/price_text 双价与时价/尾随零、控制字符拒绝、重复 JSON 键、评分 <4 提醒与未查提示、真实样例与 CLI 退出码。
 
 MIT License.
+
+## 2.0 配图菜单
+
+`render-html menu.json [--config config.json]` 输出完整配图菜单 HTML。每道菜可带 `image_url` + `image_source`（official 官方图 / restaurant 本店实拍 / similar 同类图），渲染时逐图标注来源，无图菜标注「无图」不静默省略；expected_count 校验保证全列。

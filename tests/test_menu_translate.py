@@ -983,3 +983,8 @@ def test_noix_veau_muscade_not_walnut():
     out = render(with_item({"original": "NOIX DE COCO ET NOIX",
                             "zh": "椰子核桃", "price": 14}), nuts)
     assert "【坚果·核桃】" in out
+
+def test_render_html_labels():
+    from menu_translate import render_html
+    m=base_menu(); m["sections"][0]["items"][0].update(image_url="https://example.com/a.jpg",image_source="official")
+    h=render_html(m); assert "官方图" in h and "无图" in h
