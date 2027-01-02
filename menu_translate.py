@@ -950,7 +950,7 @@ def _read_json(path, what):
         return json.load(f, **kwargs)
 
 
-IMAGE_SOURCE_LABEL={"official":"官方图","restaurant":"本店实拍","similar":"同类图·非本店"}
+IMAGE_SOURCE_LABEL={"official":"真实图·官方","restaurant":"真实图·本店实拍","similar":"想象同类图·非本店"}
 def render_html(menu,categories=()):
     import html as _h
     cur=menu["currency"].strip(); out=[]

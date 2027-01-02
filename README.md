@@ -99,4 +99,4 @@ MIT License.
 
 ## 2.0 配图菜单
 
-`render-html menu.json [--config config.json]` 输出完整配图菜单 HTML。每道菜可带 `image_url` + `image_source`（official 官方图 / restaurant 本店实拍 / similar 同类图），渲染时逐图标注来源，无图菜标注「无图」不静默省略；expected_count 校验保证全列。
+`render-html menu.json [--config config.json]` 输出完整配图菜单 HTML。每道菜可带 `image_url` + `image_source`（official/restaurant 均真实图优先采用 / similar 想象同类图须区分标注），渲染时逐图标注来源，无图菜标注「无图」不静默省略；expected_count 校验保证全列。
