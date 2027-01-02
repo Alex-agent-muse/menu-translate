@@ -27,9 +27,9 @@ printed price must say so explicitly with "price": null and is
 annotated （未标价）.
 
 Usage:
-  menu-translate render menu.json [--config config.json]
-  menu-translate check  menu.json [--config config.json]
-  menu-translate render -           # read menu JSON from stdin
+  python3 menu_translate.py render menu.json [--config config.json]
+  python3 menu_translate.py check  menu.json [--config config.json]
+  python3 menu_translate.py render -    # read menu JSON from stdin
 
 config.json -- which annotation categories to enable (personal config;
 no config = no annotations):
@@ -43,7 +43,9 @@ no config = no annotations):
 }
 Built-in presets: seafood, lactose, gluten, nuts, egg, soy, spicy.
 A preset entry may override "label" and add "keywords" (tried before
-the preset's own, so personal specifics win the detail). Keywords are
+the preset's own, so personal specifics win the detail); naming a
+preset by "id" plus "keywords" means preset PLUS the extra keywords,
+never a replacement. Keywords are
 strings or [keyword, detail] pairs; detail is the specific ingredient
 shown after the label, 【海鲜·三文鱼】, or null for a plain 【海鲜】.
 Latin keywords match on word boundaries after accent folding (an
@@ -57,8 +59,13 @@ menu.json:
   "currency": "€",                  // required, local currency symbol/code
   "google_rating": 4.5,             // optional; <4 renders a warning,
                                     // absent renders 未查 (checklist item)
+  "expected_count": 32,             // optional; dish count counted from
+                                    // the source menu -- mismatch is an
+                                    // error (proves none were dropped)
   "sections": [
-    {"title_zh": "前菜", "title_original": "STARTERS", "items": [
+    {"title_zh": "前菜", "title_original": "STARTERS",
+     "expected_count": 7,           // optional, per section
+     "items": [
       {"original": "LOBSTER ROLL", "zh": "龙虾卷", "price": 29},
       {"original": "FIRE-GRILLED LAMB", "zh": "火烤羊排", "price": 29,
        "note": "香草奶油酱"},
@@ -68,17 +75,23 @@ menu.json:
   ]
 }
 
-Item fields: original (required), zh (required), price (required,
-number or explicit null), note (optional, rendered after the price),
-ingredients (optional, not rendered, used for annotation detection),
-annotate (optional manual override per category id: true forces the
-annotation, false suppresses it, a string forces it with that detail,
-e.g. {"seafood": "三文鱼"} -> 【海鲜·三文鱼】). Unknown keys are
-errors, never silently ignored -- a typo like "prcie" must not render
-a menu with the price missing. An annotate id that is neither a preset
-nor a configured category is an error (typo protection); a preset id
-that is simply not enabled in the config is ignored, so one menu file
-works with different personal configs.
+Item fields: original (required), zh (required, must contain Chinese
+and differ from original unless "zh_exempt": true for brand names),
+price (number or explicit null) or price_text (string rendered as-is,
+for glass/bottle dual prices or market price; exactly one of the two),
+note (optional, rendered after the price), ingredients (optional, not
+rendered, used for annotation detection), annotate (optional manual
+override per category id: true forces the annotation, false suppresses
+it, a string forces it with that detail, e.g. {"seafood": "三文鱼"}
+-> 【海鲜·三文鱼】). Section title_zh likewise must contain Chinese
+unless "title_zh_exempt": true. Unknown keys are errors, never
+silently ignored -- a typo like "prcie" must not render a menu with
+the price missing. An annotate id that is neither a preset nor a
+configured category is an error (typo protection); a preset id that is
+simply not enabled in the config is ignored, so one menu file works
+with different personal configs -- unless that preset was renamed in
+the config, which is an error pointing at the new id. Duplicate JSON
+keys are errors. Text fields may not contain newlines/control chars.
 
 Auto-detection scans original + zh + note + ingredients against each
 enabled category's English / French / Chinese keywords. It is a safety
@@ -96,10 +109,12 @@ import sys
 import unicodedata
 from decimal import Decimal
 
-KNOWN_TOP_KEYS = {"restaurant", "currency", "google_rating", "sections"}
-KNOWN_SECTION_KEYS = {"title_zh", "title_original", "items"}
-KNOWN_ITEM_KEYS = {"original", "zh", "price", "note", "ingredients",
-                   "annotate"}
+KNOWN_TOP_KEYS = {"restaurant", "currency", "google_rating", "sections",
+                  "expected_count"}
+KNOWN_SECTION_KEYS = {"title_zh", "title_original", "items",
+                      "expected_count", "title_zh_exempt"}
+KNOWN_ITEM_KEYS = {"original", "zh", "price", "price_text", "note",
+                   "ingredients", "annotate", "zh_exempt"}
 KNOWN_CONFIG_KEYS = {"categories"}
 KNOWN_CATEGORY_KEYS = {"id", "preset", "label", "keywords"}
 
@@ -112,47 +127,71 @@ KNOWN_CATEGORY_KEYS = {"id", "preset", "label", "keywords"}
 # saint-jacques before jacques-less fallbacks, 龙虾 before 虾).
 PRESETS = {
     "seafood": ("海鲜", [
-        # English (shellfish included)
-        ("sea bass", "海鲈鱼"), ("seabass", "海鲈鱼"), ("lobster", "龙虾"),
-        ("langoustine", "鳌虾"), ("crayfish", "小龙虾"), ("shrimp", "虾"),
-        ("prawn", "虾"), ("crab", "蟹"), ("scallop", "扇贝"),
-        ("oyster", "牡蛎"), ("mussel", "贻贝"), ("clam", "蛤"),
-        ("squid", "鱿鱼"), ("octopus", "章鱼"), ("cuttlefish", "墨鱼"),
+        # English specifics (shellfish included; compounds like
+        # shellfish/swordfish need their own entries -- word-boundary
+        # matching will not find "fish" inside them)
+        ("sea bass", "海鲈鱼"), ("seabass", "海鲈鱼"), ("bass", "鲈鱼"),
+        ("swordfish", "剑鱼"), ("monkfish", "鮟鱇鱼"),
+        ("shellfish", "贝类"), ("crawfish", "小龙虾"),
+        ("calamari", "鱿鱼"), ("lobster", "龙虾"),
+        ("langoustine", "鳌虾"), ("crayfish", "小龙虾"),
+        ("scampi", "鳌虾"), ("shrimp", "虾"), ("prawn", "虾"),
+        ("crab", "蟹"), ("scallop", "扇贝"), ("oyster", "牡蛎"),
+        ("mussel", "贻贝"), ("clam", "蛤"), ("squid", "鱿鱼"),
+        ("octopus", "章鱼"), ("cuttlefish", "墨鱼"),
         ("anchovy", "凤尾鱼"), ("anchovies", "凤尾鱼"),
         ("sardine", "沙丁鱼"), ("mackerel", "鲭鱼"), ("salmon", "三文鱼"),
         ("tuna", "金枪鱼"), ("trout", "鳟鱼"), ("cod", "鳕鱼"),
         ("haddock", "黑线鳕"), ("pollock", "鳕鱼"), ("halibut", "比目鱼"),
         ("turbot", "多宝鱼"), ("bream", "鲷鱼"), ("sole", "鳎鱼"),
-        ("eel", "鳗鱼"), ("herring", "鲱鱼"), ("abalone", "鲍鱼"),
-        ("conch", "海螺"), ("whelk", "海螺"), ("caviar", "鱼子酱"),
-        ("uni", "海胆"), ("roe", "鱼子"), ("cioppino", None),
-        ("bouillabaisse", None), ("seafood", None), ("fish", "鱼"),
-        # French
+        ("snapper", "鲷鱼"), ("hake", "鳕鱼"), ("eel", "鳗鱼"),
+        ("herring", "鲱鱼"), ("abalone", "鲍鱼"), ("conch", "海螺"),
+        ("whelk", "海螺"), ("caviar", "鱼子酱"), ("uni", "海胆"),
+        ("roe", "鱼子"), ("cioppino", None), ("bouillabaisse", None),
+        # French specifics
         ("saint-jacques", "扇贝"), ("saint jacques", "扇贝"),
-        ("homard", "龙虾"), ("langoustine", "鳌虾"), ("crevette", "虾"),
-        ("gambas", "虾"), ("crabe", "蟹"), ("tourteau", "蟹"),
-        ("huitre", "牡蛎"), ("moule", "贻贝"), ("palourde", "蛤"),
-        ("coque", "蛤"), ("bulot", "海螺"), ("oursin", "海胆"),
-        ("saumon", "三文鱼"), ("thon", "金枪鱼"), ("truite", "鳟鱼"),
-        ("cabillaud", "鳕鱼"), ("lieu jaune", "鳕鱼"), ("merlu", "鳕鱼"),
-        ("turbot", "多宝鱼"), ("dorade", "鲷鱼"), ("daurade", "鲷鱼"),
+        ("st-jacques", "扇贝"), ("st jacques", "扇贝"),
+        ("homard", "龙虾"), ("langouste", "龙虾"),
+        ("langoustine", "鳌虾"), ("crevette", "虾"), ("gambas", "虾"),
+        ("crabe", "蟹"), ("tourteau", "蟹"), ("huitre", "牡蛎"),
+        ("moule", "贻贝"), ("palourde", "蛤"), ("coque", "蛤"),
+        ("bulot", "海螺"), ("oursin", "海胆"), ("saumon", "三文鱼"),
+        ("thon", "金枪鱼"), ("truite", "鳟鱼"), ("cabillaud", "鳕鱼"),
+        ("lieu jaune", "鳕鱼"), ("merlu", "鳕鱼"), ("turbot", "多宝鱼"),
+        ("dorade", "鲷鱼"), ("daurade", "鲷鱼"),
         ("filet de bar", "海鲈鱼"), ("loup de mer", "海鲈鱼"),
         ("poulpe", "章鱼"), ("calamar", "鱿鱼"), ("seiche", "墨鱼"),
         ("anchois", "凤尾鱼"), ("sardine", "沙丁鱼"),
-        ("maquereau", "鲭鱼"), ("anguille", "鳗鱼"), ("caviar", "鱼子酱"),
-        ("tarama", "鱼子"), ("fruits de mer", None), ("poisson", "鱼"),
-        # Chinese (substring; 鱼/虾/蟹 last so specifics win the detail)
-        ("海鲜", None), ("龙虾", "龙虾"), ("扇贝", "扇贝"),
+        ("maquereau", "鲭鱼"), ("anguille", "鳗鱼"),
+        ("caviar", "鱼子酱"), ("tarama", "鱼子"),
+        # Chinese specifics (substring)
+        ("龙虾", "龙虾"), ("扇贝", "扇贝"), ("带子", "扇贝"),
         ("牡蛎", "牡蛎"), ("生蚝", "牡蛎"), ("贻贝", "贻贝"),
         ("青口", "贻贝"), ("鲍鱼", "鲍鱼"), ("海胆", "海胆"),
-        ("三文鱼", "三文鱼"), ("金枪鱼", "金枪鱼"), ("吞拿", "金枪鱼"),
-        ("鳟鱼", "鳟鱼"), ("鲈鱼", "鲈鱼"), ("鳕鱼", "鳕鱼"),
-        ("鱿鱼", "鱿鱼"), ("章鱼", "章鱼"), ("墨鱼", "墨鱼"),
+        ("海参", "海参"), ("三文鱼", "三文鱼"), ("金枪鱼", "金枪鱼"),
+        ("吞拿", "金枪鱼"), ("鳟鱼", "鳟鱼"), ("鲈鱼", "鲈鱼"),
+        ("鳕鱼", "鳕鱼"), ("鱿鱼", "鱿鱼"), ("花枝", "鱿鱼"),
+        ("章鱼", "章鱼"), ("八爪", "章鱼"), ("墨鱼", "墨鱼"),
         ("沙丁鱼", "沙丁鱼"), ("凤尾鱼", "凤尾鱼"), ("鳗鱼", "鳗鱼"),
-        ("鱼子", "鱼子"), ("蛤蜊", "蛤"), ("蛏子", "蛏"), ("海螺", "海螺"),
-        ("螃蟹", "蟹"), ("虾仁", "虾"), ("大虾", "虾"), ("明虾", "虾"),
-        ("皮皮虾", "虾"), ("鱼", "鱼"), ("虾", "虾"), ("蟹", "蟹"),
-        ("贝", "贝"), ("蚝", "牡蛎"), ("蛤", "蛤"),
+        ("鳝", "鳝鱼"), ("鱼子", "鱼子"), ("蛤蜊", "蛤"),
+        ("蛏子", "蛏"), ("海螺", "海螺"), ("螃蟹", "蟹"),
+        ("虾仁", "虾"), ("大虾", "虾"), ("明虾", "虾"),
+        ("皮皮虾", "虾"), ("蚬", "蚬"), ("螺", "螺"),
+        # Implicit: classic dishes that usually contain seafood even
+        # when the name does not say so -- annotated as "可能含…，请确认",
+        # distinct from a definite match. Definite specifics above win.
+        ("caesar", "可能含凤尾鱼，请确认"),
+        ("nicoise", "可能含金枪鱼/凤尾鱼，请确认"),
+        ("paella", "可能含海鲜，请确认"),
+        ("puttanesca", "可能含凤尾鱼，请确认"),
+        ("tonnato", "可能含金枪鱼，请确认"),
+        ("tom yum", "可能含虾，请确认"),
+        ("kimchi", "可能含虾酱，请确认"),
+        # Generic words LAST, across all languages, so a specific
+        # ingredient in any language wins the detail over fish/鱼 etc.
+        ("fruits de mer", None), ("seafood", None), ("poisson", "鱼"),
+        ("fish", "鱼"), ("海鲜", None), ("鱼", "鱼"), ("虾", "虾"),
+        ("蟹", "蟹"), ("贝", "贝"), ("蚝", "牡蛎"), ("蛤", "蛤"),
     ]),
     "lactose": ("乳糖", [
         # English (common cheeses included; "butter" also hits peanut
@@ -167,7 +206,8 @@ PRESETS = {
         ("gruyere", "格鲁耶尔"), ("comte", "孔泰芝士"),
         ("paneer", "印度奶酪"), ("yogurt", "酸奶"), ("yoghurt", "酸奶"),
         ("whey", "乳清"), ("ghee", "酥油"), ("custard", "蛋奶冻"),
-        ("ice cream", "冰淇淋"),
+        ("ice cream", "冰淇淋"), ("cheesecake", "芝士"),
+        ("cheeseburger", "芝士"), ("milkshake", "奶昔"),
         # French
         ("lactose", None), ("lait", "牛奶"), ("creme", "奶油"),
         ("beurre", "黄油"), ("fromage", "芝士"), ("yaourt", "酸奶"),
@@ -193,6 +233,8 @@ PRESETS = {
         ("barley", "大麦"), ("rye", "黑麦"), ("semolina", "粗面粉"),
         ("couscous", "古斯米"), ("bulgur", "布格麦"), ("spelt", "斯佩耳特小麦"),
         ("bun", "面包"), ("baguette", "法棍"), ("croissant", "可颂"),
+        ("breadcrumbs", "面包糠"), ("breadcrumb", "面包糠"),
+        ("flatbread", "面饼"),
         # French
         ("gluten", None), ("ble", "小麦"), ("farine", "面粉"),
         ("pain", "面包"), ("pates", "意面"), ("orge", "大麦"),
@@ -240,7 +282,8 @@ PRESETS = {
         ("蛋液", "蛋液"), ("蛋黄酱", "蛋黄酱"), ("蛋", None),
     ]),
     "soy": ("大豆", [
-        ("soy", None), ("soya", None), ("tofu", "豆腐"),
+        ("soybean", "大豆"), ("soy", None), ("soya", None),
+        ("tofu", "豆腐"),
         ("edamame", "毛豆"), ("tempeh", "天贝"), ("miso", "味噌"),
         ("tamari", "酱油"),
         # French
@@ -268,9 +311,28 @@ PRESETS = {
 
 
 def _fold(text):
-    """Lowercase + strip accents for keyword matching."""
-    text = unicodedata.normalize("NFKD", text.casefold())
+    """Lowercase + strip accents for keyword matching.
+
+    Ligatures fold to their letters (œ->oe, æ->ae) so "ŒUF" matches
+    the keyword "oeuf"; curly apostrophes fold to straight ones.
+    """
+    text = text.casefold().replace("œ", "oe").replace("æ", "ae") \
+        .replace("’", "'").replace("‘", "'")
+    text = unicodedata.normalize("NFKD", text)
     return "".join(c for c in text if not unicodedata.combining(c))
+
+
+# Phrases scrubbed from the haystack before matching: they contain a
+# keyword substring but are not that ingredient (蟹味菇 is a mushroom,
+# 贝果 a bagel, pain d'épices gingerbread, œuf à la coque a soft egg).
+_SCRUB_PHRASES = ["蟹味菇", "贝果", "贝壳面", "贝夏梅酱", "贝夏梅",
+                  "pain d'epice", "a la coque"]
+# Keyword -> phrases that cancel that keyword (but not others in the
+# same dish): "noix de saint-jacques" is a scallop, not a walnut --
+# scrubbing the phrase would also hide the scallop from seafood.
+_KEYWORD_EXCLUSIONS = {
+    "noix": ["noix de saint", "noix de st", "noix de coco"],
+}
 
 
 def _unknown_key_errors(obj, known, where):
@@ -299,16 +361,24 @@ def _parse_keywords(raw, where, errors):
         return keywords
     for i, entry in enumerate(raw):
         if isinstance(entry, str) and entry.strip():
-            keywords.append((entry.strip(), None))
+            keyword, detail = entry.strip(), None
         elif (isinstance(entry, list) and len(entry) == 2
               and isinstance(entry[0], str) and entry[0].strip()
               and (entry[1] is None
                    or (isinstance(entry[1], str) and entry[1].strip()))):
+            keyword = entry[0].strip()
             detail = entry[1].strip() if isinstance(entry[1], str) else None
-            keywords.append((entry[0].strip(), detail))
         else:
             errors.append(f"{where}.keywords[{i}] must be a string or "
                           f"[keyword, detail-or-null], got {entry!r}")
+            continue
+        if not any(c.isalnum() for c in _fold(keyword)):
+            # e.g. a lone combining accent folds to nothing; an empty
+            # keyword would build a regex matching every dish.
+            errors.append(f"{where}.keywords[{i}] {keyword!r} folds to "
+                          f"nothing matchable (no letters/digits)")
+            continue
+        keywords.append((keyword, detail))
     return keywords
 
 
@@ -353,9 +423,10 @@ def load_config(config):
         cat_id = cat_id.strip() if isinstance(cat_id, str) else None
         # {"preset": "seafood"} and {"id": "seafood"} both enable the
         # preset; an explicit id may rename it (e.g. two seafood-like
-        # categories with different labels).
-        if preset_name is None and cat_id in PRESETS \
-                and "keywords" not in entry:
+        # categories with different labels). {"id": "seafood",
+        # "keywords": [...]} is the preset PLUS extra keywords, never
+        # a silent replacement of the preset list.
+        if preset_name is None and cat_id in PRESETS:
             preset_name = cat_id
         preset_label = preset_keywords = None
         if preset_name is not None:
@@ -377,6 +448,7 @@ def load_config(config):
                           f"config")
             continue
         label = entry.get("label", preset_label)
+        _check_text(errors, f"{where}.label", label)
         if not isinstance(label, str) or not label.strip():
             errors.append(f"{where}.label is required for a custom "
                           f"category (the 【label】 text), got {label!r}")
@@ -396,7 +468,7 @@ def load_config(config):
             continue
         seen_ids.add(cat_id)
         categories.append({"id": cat_id, "label": label.strip(),
-                           "keywords": keywords})
+                           "keywords": keywords, "preset": preset_name})
     return categories, errors
 
 
@@ -427,8 +499,15 @@ def detect_annotations(item, categories):
             haystack = _fold(" ".join(
                 str(item.get(k, "")) for k in ("original", "zh", "note",
                                                "ingredients")))
+            for phrase in _SCRUB_PHRASES:
+                haystack = haystack.replace(phrase, " ")
         for keyword, kw_detail in category["keywords"]:
-            kw = _fold(keyword)
+            kw = _fold(keyword).strip()
+            if not kw:
+                continue
+            if any(p in haystack
+                   for p in _KEYWORD_EXCLUSIONS.get(kw, ())):
+                continue
             if kw.isascii():
                 matched = re.search(
                     r"(?<![a-z])" + re.escape(kw) + r"s?(?![a-z])",
@@ -445,6 +524,46 @@ def _annotation_label(category, detail):
     if detail and detail != category["label"]:
         return f"【{category['label']}·{detail}】"
     return f"【{category['label']}】"
+
+
+_HAN_RE = re.compile(r"[一-鿿㐀-䶿]")
+
+
+def _has_control(text):
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
+def _check_text(errors, where, value):
+    if isinstance(value, str) and _has_control(value):
+        errors.append(f"{where} contains a newline/control character: "
+                      f"{value!r}")
+
+
+def _check_chinese(errors, where, zh, original, exempt):
+    """zh must actually be Chinese, not a copy of the original."""
+    if not isinstance(zh, str) or not zh.strip() or exempt:
+        return
+    if not _HAN_RE.search(zh):
+        errors.append(f"{where} 缺中文 (no Chinese characters): {zh!r} "
+                      f"-- translate it, or set the exempt flag for a "
+                      f"brand name kept as-is")
+    elif isinstance(original, str) \
+            and zh.strip().casefold() == original.strip().casefold():
+        errors.append(f"{where} is identical to the original: {zh!r} "
+                      f"-- translate it, or set the exempt flag for a "
+                      f"brand name kept as-is")
+
+
+def _check_expected_count(errors, where, value, actual):
+    if value is None:
+        return
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        errors.append(f"{where}.expected_count must be a non-negative "
+                      f"integer, got {value!r}")
+    elif value != actual:
+        errors.append(f"{where}.expected_count is {value} but there "
+                      f"are {actual} dishes -- a dish was dropped or "
+                      f"added vs the source menu")
 
 
 def _is_number(v):
@@ -466,19 +585,29 @@ def validate(menu, categories=()):
     errors.extend(_unknown_key_errors(menu, KNOWN_TOP_KEYS, "menu"))
     if "restaurant" in menu and not isinstance(menu["restaurant"], str):
         errors.append(f"restaurant is not a string: {menu['restaurant']!r}")
+    _check_text(errors, "restaurant", menu.get("restaurant"))
     currency = menu.get("currency")
     if not isinstance(currency, str) or not currency.strip():
         errors.append("currency is required (local currency symbol/code, "
                       f"e.g. '€' or 'EUR'), got {currency!r}")
+    _check_text(errors, "currency", currency)
     if "google_rating" in menu and menu["google_rating"] is not None:
         r = menu["google_rating"]
         if not _is_number(r) or not (0 <= float(r) <= 5):
             errors.append(f"google_rating must be a number 0-5, got {r!r}")
     known_category_ids = set(PRESETS) | {c["id"] for c in categories}
+    enabled_ids = {c["id"] for c in categories}
+    renamed_from = {c["preset"]: c["id"] for c in categories
+                    if c.get("preset") and c["preset"] != c["id"]}
     sections = menu.get("sections")
     if not isinstance(sections, list) or not sections:
         errors.append("sections must be a non-empty list")
         return errors
+    total_items = sum(len(s["items"]) for s in sections
+                      if isinstance(s, dict)
+                      and isinstance(s.get("items"), list))
+    _check_expected_count(errors, "menu", menu.get("expected_count"),
+                          total_items)
     for si, section in enumerate(sections):
         where = f"sections[{si}]"
         if not isinstance(section, dict):
@@ -492,10 +621,21 @@ def validate(menu, categories=()):
                 errors.append(f"{where}.{field} is required (section "
                               f"headings pair Chinese with the original), "
                               f"got {v!r}")
+            _check_text(errors, f"{where}.{field}", v)
+        title_exempt = section.get("title_zh_exempt", False)
+        if not isinstance(title_exempt, bool):
+            errors.append(f"{where}.title_zh_exempt must be true/false, "
+                          f"got {title_exempt!r}")
+            title_exempt = False
+        _check_chinese(errors, f"{where}.title_zh",
+                       section.get("title_zh"),
+                       section.get("title_original"), title_exempt)
         items = section.get("items")
         if not isinstance(items, list) or not items:
             errors.append(f"{where}.items must be a non-empty list")
             continue
+        _check_expected_count(errors, where,
+                              section.get("expected_count"), len(items))
         for ii, item in enumerate(items):
             iwhere = f"{where}.items[{ii}]"
             if not isinstance(item, dict):
@@ -509,9 +649,27 @@ def validate(menu, categories=()):
                     errors.append(f"{iwhere}.{field} is required "
                                   f"(every dish shows original + Chinese), "
                                   f"got {v!r}")
-            if "price" not in item:
+                _check_text(errors, f"{iwhere}.{field}", v)
+            zh_exempt = item.get("zh_exempt", False)
+            if not isinstance(zh_exempt, bool):
+                errors.append(f"{iwhere}.zh_exempt must be true/false, "
+                              f"got {zh_exempt!r}")
+                zh_exempt = False
+            _check_chinese(errors, f"{iwhere}.zh", item.get("zh"),
+                           item.get("original"), zh_exempt)
+            if "price" in item and "price_text" in item:
+                errors.append(f"{iwhere} has both price and price_text "
+                              f"-- give exactly one")
+            elif "price" not in item and "price_text" not in item:
                 errors.append(f"{iwhere}.price is required (use explicit "
-                              f"null for a dish with no printed price)")
+                              f"null for a dish with no printed price, or "
+                              f"price_text for dual/market prices)")
+            elif "price_text" in item:
+                v = item["price_text"]
+                if not isinstance(v, str) or not v.strip():
+                    errors.append(f"{iwhere}.price_text must be a "
+                                  f"non-empty string, got {v!r}")
+                _check_text(errors, f"{iwhere}.price_text", v)
             elif item["price"] is not None:
                 if not _is_number(item["price"]):
                     errors.append(f"{iwhere}.price is not a number: "
@@ -523,6 +681,7 @@ def validate(menu, categories=()):
                 if field in item and not isinstance(item[field], str):
                     errors.append(f"{iwhere}.{field} is not a string: "
                                   f"{item[field]!r}")
+                _check_text(errors, f"{iwhere}.{field}", item.get(field))
             if "annotate" in item:
                 overrides = item["annotate"]
                 if not isinstance(overrides, dict):
@@ -531,7 +690,15 @@ def validate(menu, categories=()):
                                   f"detail string, got {overrides!r}")
                 else:
                     for cat_id, value in overrides.items():
-                        if cat_id not in known_category_ids:
+                        if cat_id in renamed_from \
+                                and cat_id not in enabled_ids:
+                            errors.append(
+                                f"{iwhere}.annotate key {cat_id!r} is a "
+                                f"preset renamed to "
+                                f"{renamed_from[cat_id]!r} in the config "
+                                f"-- use the new id, the old one would "
+                                f"be silently ignored")
+                        elif cat_id not in known_category_ids:
                             errors.append(
                                 f"{iwhere}.annotate key {cat_id!r} is not "
                                 f"a known category (presets: "
@@ -545,13 +712,17 @@ def validate(menu, categories=()):
                                 f"{iwhere}.annotate[{cat_id!r}] must be "
                                 f"true, false, or a detail string, "
                                 f"got {value!r}")
+                        _check_text(errors,
+                                    f"{iwhere}.annotate[{cat_id!r}]",
+                                    value)
     return errors
 
 
 def _fmt_price(price):
+    # No normalize(): a printed 12.50 stays 12.50 (JSON numbers arrive
+    # as Decimal, so the source's trailing zeros survive).
     d = price if isinstance(price, Decimal) else Decimal(str(price))
-    s = format(d.normalize(), "f")
-    return s
+    return format(d, "f")
 
 
 def render(menu, categories=()):
@@ -574,7 +745,9 @@ def render(menu, categories=()):
                      f"{section['title_original'].strip()}")
         for item in section["items"]:
             line = f"- {item['original'].strip()} {item['zh'].strip()}"
-            if item["price"] is None:
+            if "price_text" in item:
+                line += f" {item['price_text'].strip()}"
+            elif item["price"] is None:
                 line += "（未标价）"
             else:
                 line += f" {_fmt_price(item['price'])}"
@@ -611,14 +784,21 @@ def check_report(menu, categories=()):
         lines.append(f"WARN: Google rating {_fmt_price(rating)} < 4 -- "
                      f"remind the user")
     annotated = sum(per_category.values())
+    # Only claim "none removed" when an expected_count was declared
+    # (and matched, or validate() would have failed): without one the
+    # tool cannot know whether dishes were dropped upstream.
+    declared = menu.get("expected_count") is not None or any(
+        s.get("expected_count") is not None for s in menu["sections"])
+    suffix = ", none removed (expected_count matched)." if declared \
+        else "."
     if categories:
         breakdown = ", ".join(
             f"{c['label']} {per_category[c['id']]}" for c in categories)
         lines.append(f"PASS: {total} dishes, {annotated} annotations "
-                     f"({breakdown}), none removed.")
+                     f"({breakdown}){suffix}")
     else:
         lines.append(f"PASS: {total} dishes, 0 annotations (no "
-                     f"categories configured), none removed.")
+                     f"categories configured){suffix}")
     return lines
 
 
@@ -626,13 +806,22 @@ def _reject_constant(value):
     raise ValueError(f"invalid JSON constant: {value}")
 
 
+def _no_duplicate_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        obj[key] = value
+    return obj
+
+
 def _read_json(path, what):
+    kwargs = dict(parse_float=Decimal, parse_constant=_reject_constant,
+                  object_pairs_hook=_no_duplicate_keys)
     if path == "-":
-        return json.load(sys.stdin, parse_float=Decimal,
-                         parse_constant=_reject_constant)
+        return json.load(sys.stdin, **kwargs)
     with open(path, encoding="utf-8") as f:
-        return json.load(f, parse_float=Decimal,
-                         parse_constant=_reject_constant)
+        return json.load(f, **kwargs)
 
 
 def main(argv):

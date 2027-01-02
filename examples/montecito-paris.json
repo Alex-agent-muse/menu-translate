@@ -42,7 +42,8 @@
         }
       ],
       "title_original": "STARTERS",
-      "title_zh": "前菜"
+      "title_zh": "前菜",
+      "expected_count": 7
     },
     {
       "items": [
@@ -73,7 +74,8 @@
         }
       ],
       "title_original": "BETWEEN BOTH",
-      "title_zh": "沙拉"
+      "title_zh": "沙拉",
+      "expected_count": 4
     },
     {
       "items": [
@@ -134,7 +136,8 @@
         }
       ],
       "title_original": "MAIN COURSES",
-      "title_zh": "主菜"
+      "title_zh": "主菜",
+      "expected_count": 10
     },
     {
       "items": [
@@ -165,7 +168,8 @@
         }
       ],
       "title_original": "SIDES",
-      "title_zh": "配菜"
+      "title_zh": "配菜",
+      "expected_count": 5
     },
     {
       "items": [
@@ -201,7 +205,9 @@
         }
       ],
       "title_original": "GUILTY PLEASURES",
-      "title_zh": "甜品"
+      "title_zh": "甜品",
+      "expected_count": 6
     }
-  ]
+  ],
+  "expected_count": 32
 }

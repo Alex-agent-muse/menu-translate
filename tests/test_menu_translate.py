@@ -430,7 +430,9 @@ def test_montecito_example_with_seafood_config():
     assert "- FRENCH FRIES 薯条（未标价）" in out
     # every dish present, none removed: 7+4+10+5+6 = 32
     assert out.count("\n- ") == 32
-    assert out.count("【海鲜") == 8
+    # 8 definite + Caesar implicit (anchovy) = 9
+    assert out.count("【海鲜") == 9
+    assert "【海鲜·可能含凤尾鱼，请确认】" in out
 
 
 def test_montecito_example_without_config_no_annotations():
@@ -452,7 +454,8 @@ def test_cli_render_and_check_with_config():
                         "--config", EXAMPLE_CONFIG],
                        capture_output=True, text=True)
     assert r.returncode == 0
-    assert "PASS: 32 dishes, 8 annotations (海鲜 8)" in r.stdout
+    assert "PASS: 32 dishes, 9 annotations (海鲜 9), none removed" \
+        in r.stdout
 
 
 def test_cli_without_config_no_annotations():
@@ -483,4 +486,253 @@ def test_cli_invalid_input_exit_3(tmp_path):
                        capture_output=True, text=True)
     assert r.returncode == 3
     assert "FAIL" in r.stderr
+    assert r.stdout == ""
+
+
+# --- review fixes (Call2Claude PR #1 review) ---
+
+def test_expected_count_mismatch_errors():
+    menu = base_menu()
+    menu["expected_count"] = 2
+    assert any("expected_count is 2 but there are 1" in e
+               for e in validate(menu))
+    menu = base_menu()
+    menu["sections"][0]["expected_count"] = 5
+    assert any("expected_count is 5" in e for e in validate(menu))
+    menu = base_menu()
+    menu["expected_count"] = "1"
+    assert any("non-negative integer" in e for e in validate(menu))
+
+
+def test_pass_line_none_removed_only_when_declared():
+    lines = check_report(base_menu(), SEAFOOD)
+    assert "none removed" not in lines[-1]
+    menu = base_menu()
+    menu["expected_count"] = 1
+    assert validate(menu) == []
+    assert "none removed (expected_count matched)" \
+        in check_report(menu, SEAFOOD)[-1]
+
+
+def test_zh_must_contain_chinese():
+    # X1: zh copied from original / English-only must fail
+    errors = validate(with_item({"original": "GRILLED OCTOPUS",
+                                 "zh": "GRILLED OCTOPUS", "price": 20}))
+    assert any("缺中文" in e for e in errors)
+    errors = validate(with_item({"original": "LAMB", "zh": "lamb chops",
+                                 "price": 20}))
+    assert any("缺中文" in e for e in errors)
+
+
+def test_zh_exempt_brand_name():
+    menu = with_item({"original": "COCA-COLA", "zh": "COCA-COLA",
+                      "price": 5, "zh_exempt": True})
+    assert validate(menu) == []
+    menu["sections"][0]["items"][0]["zh_exempt"] = "yes"
+    assert any("zh_exempt must be" in e for e in validate(menu))
+
+
+def test_title_zh_must_contain_chinese():
+    menu = base_menu()
+    menu["sections"][0]["title_zh"] = "MAINS"
+    assert any("title_zh 缺中文" in e for e in validate(menu))
+    menu["sections"][0]["title_zh_exempt"] = True
+    assert validate(menu) == []
+
+
+def test_preset_id_plus_keywords_adds_not_replaces():
+    # X2: {"id": "seafood", "keywords": [...]} keeps the preset list
+    cats = categories({"id": "seafood",
+                       "keywords": [["jellyfish", "海蜇"]]})
+    out = render(with_item({"original": "GRILLED OCTOPUS",
+                            "zh": "烤八爪", "price": 20}), cats)
+    assert "【海鲜·章鱼】" in out
+    out = render(with_item({"original": "JELLYFISH", "zh": "凉拌海蜇",
+                            "price": 16}), cats)
+    assert "【海鲜·海蜇】" in out
+
+
+def test_compound_keywords():
+    cases = [
+        ("seafood", "SHELLFISH PLATTER", "贝类拼盘", "【海鲜·贝类】"),
+        ("seafood", "SWORDFISH", "剑鱼", "【海鲜·剑鱼】"),
+        ("seafood", "MONKFISH", "鮟鱇鱼", "【海鲜·鮟鱇鱼】"),
+        ("seafood", "CRAWFISH BOIL", "小龙虾", "【海鲜·小龙虾】"),
+        ("seafood", "CALAMARI", "炸鱿鱼", "【海鲜·鱿鱼】"),
+        ("seafood", "NOIX DE ST-JACQUES", "扇贝", "【海鲜·扇贝】"),
+        ("seafood", "GRILLED BASS", "烤鲈鱼", "【海鲜·鲈鱼】"),
+        ("seafood", "LANGOUSTE GRILLEE", "烤龙虾", "【海鲜·龙虾】"),
+        ("seafood", "SCAMPI", "蒜香鳌虾", "【海鲜·鳌虾】"),
+        ("seafood", "SNAPPER", "鲷鱼", "【海鲜·鲷鱼】"),
+        ("seafood", "HAKE", "鳕鱼", "【海鲜·鳕鱼】"),
+        ("seafood", "STEAMED SPECIAL", "清蒸带子", "【海鲜·扇贝】"),
+        ("seafood", "SPECIAL", "炒花枝", "【海鲜·鱿鱼】"),
+        ("seafood", "SPECIAL", "红烧海参", "【海鲜·海参】"),
+        ("seafood", "SPECIAL", "鳝鱼饭", "【海鲜·鳝鱼】"),
+        ("seafood", "SPECIAL", "辣炒螺", "【海鲜·螺】"),
+        ("seafood", "SPECIAL", "白灼蚬", "【海鲜·蚬】"),
+        ("lactose", "CHEESECAKE", "芝士蛋糕", "【乳糖·芝士】"),
+        ("lactose", "CHEESEBURGER", "汉堡", "【乳糖·芝士】"),
+        ("lactose", "MILKSHAKE", "奶昔", "【乳糖·奶昔】"),
+        ("gluten", "BREADCRUMBS", "面包糠", "【麸质·面包糠】"),
+        ("gluten", "FLATBREAD", "面饼", "【麸质·面饼】"),
+        ("soy", "SOYBEAN SOUP", "大豆汤", "【大豆】"),
+    ]
+    for preset, original, zh, label in cases:
+        out = render(with_item({"original": original, "zh": zh,
+                                "price": 10}),
+                     categories({"preset": preset}))
+        assert label in out, (preset, original, out)
+
+
+def test_implicit_seafood_maybe_annotation():
+    for original, zh in [("CAESAR SALAD", "凯撒沙拉"),
+                         ("SALADE NICOISE", "尼斯沙拉"),
+                         ("PAELLA", "西班牙海鲜饭"),
+                         ("SPAGHETTI PUTTANESCA", "意面"),
+                         ("VITELLO TONNATO", "小牛肉"),
+                         ("TOM YUM SOUP", "冬阴功汤"),
+                         ("KIMCHI STEW", "泡菜锅")]:
+        out = render(with_item({"original": original, "zh": zh,
+                                "price": 15}), SEAFOOD)
+        assert "可能含" in out and "请确认" in out, (original, out)
+    # definite ingredient beats the implicit guess
+    out = render(with_item({"original": "TUNA NICOISE", "zh": "金枪鱼沙拉",
+                            "price": 18}), SEAFOOD)
+    assert "【海鲜·金枪鱼】" in out and "可能含" not in out
+
+
+def test_false_positives_tightened():
+    # œuf à la coque is a soft egg, not a cockle
+    out = render(with_item({"original": "ŒUF À LA COQUE", "zh": "溏心蛋",
+                            "price": 8}), SEAFOOD)
+    assert "【海鲜" not in out
+    for zh in ("贝果", "贝壳面", "贝夏梅酱意面"):
+        out = render(with_item({"original": "SPECIAL", "zh": zh,
+                                "price": 10}), SEAFOOD)
+        assert "【海鲜" not in out, zh
+    out = render(with_item({"original": "SPECIAL", "zh": "蟹味菇炒饭",
+                            "price": 12}), SEAFOOD)
+    assert "【海鲜" not in out
+    # noix de saint-jacques: scallop for seafood, not walnut for nuts
+    item = {"original": "NOIX DE SAINT-JACQUES", "zh": "扇贝",
+            "price": 24}
+    assert "【海鲜·扇贝】" in render(with_item(item), SEAFOOD)
+    nuts = categories({"preset": "nuts"})
+    assert "【坚果" not in render(with_item(item), nuts)
+    # pain d'épices is gingerbread, not spicy; Chilean is not chile
+    spicy = categories({"preset": "spicy"})
+    out = render(with_item({"original": "PAIN D'ÉPICES", "zh": "姜饼",
+                            "price": 6}), spicy)
+    assert "【辣" not in out
+    out = render(with_item({"original": "CHILEAN SEA BASS", "zh": "海鲈鱼",
+                            "price": 32}), spicy)
+    assert "【辣" not in out
+
+
+def test_ligature_folding_oeuf():
+    egg = categories({"preset": "egg"})
+    out = render(with_item({"original": "ŒUFS BROUILLÉS", "zh": "炒蛋",
+                            "price": 12}), egg)
+    assert "【蛋】" in out
+
+
+def test_price_trailing_zero_kept(tmp_path):
+    menu_file = tmp_path / "menu.json"
+    menu_file.write_text(
+        '{"currency": "€", "sections": [{"title_zh": "主菜",'
+        ' "title_original": "MAINS", "items": [{"original": "SOUP",'
+        ' "zh": "汤", "price": 12.50}]}]}', encoding="utf-8")
+    r = subprocess.run([sys.executable, SCRIPT, "render",
+                        str(menu_file)], capture_output=True, text=True)
+    assert r.returncode == 0
+    assert "汤 12.50" in r.stdout
+
+
+def test_control_characters_rejected():
+    for field, item in [
+            ("original", {"original": "LAMB\nCHOPS", "zh": "羊排",
+                          "price": 20}),
+            ("zh", {"original": "LAMB", "zh": "羊\n排", "price": 20}),
+            ("note", {"original": "LAMB", "zh": "羊排", "price": 20,
+                      "note": "a\tb"})]:
+        errors = validate(with_item(item))
+        assert any("control character" in e for e in errors), field
+    menu = base_menu()
+    menu["restaurant"] = "Test\nInjected"
+    assert any("control character" in e for e in validate(menu))
+    menu = base_menu()
+    menu["sections"][0]["title_zh"] = "主\n菜"
+    assert any("control character" in e for e in validate(menu))
+
+
+def test_generic_keyword_last_across_languages():
+    # original says generic FISH, zh names the species: species wins
+    out = render(with_item({"original": "FISH OF THE DAY",
+                            "zh": "香煎三文鱼", "price": 28}), SEAFOOD)
+    assert "【海鲜·三文鱼】" in out
+    out = render(with_item({"original": "POISSON DU JOUR",
+                            "zh": "烤章鱼", "price": 26}), SEAFOOD)
+    assert "【海鲜·章鱼】" in out
+
+
+def test_price_text_dual_and_market():
+    menu = with_item({"original": "HOUSE WINE", "zh": "餐酒",
+                      "price_text": "杯 8 / 瓶 40"})
+    assert validate(menu) == []
+    assert "- HOUSE WINE 餐酒 杯 8 / 瓶 40" in render(menu)
+    menu = with_item({"original": "LOBSTER", "zh": "龙虾",
+                      "price_text": "时价"})
+    assert validate(menu) == []
+    assert "龙虾 时价" in render(menu)
+
+
+def test_price_and_price_text_mutually_exclusive():
+    menu = with_item({"original": "WINE", "zh": "酒", "price": 8,
+                      "price_text": "杯 8"})
+    assert any("both price and price_text" in e for e in validate(menu))
+    menu = with_item({"original": "WINE", "zh": "酒",
+                      "price_text": "  "})
+    assert any("price_text must be" in e for e in validate(menu))
+
+
+def test_keyword_folding_to_empty_errors():
+    _, errors = load_config({"categories": [
+        {"id": "x", "label": "X", "keywords": ["́"]}]})
+    assert any("folds to nothing" in e for e in errors)
+
+
+def test_renamed_preset_annotate_old_id_errors():
+    cats = categories({"preset": "seafood", "id": "water",
+                       "label": "水产"})
+    menu = with_item({"original": "POKÉ", "zh": "盖饭", "price": 29,
+                      "annotate": {"seafood": True}})
+    errors = validate(menu, cats)
+    assert any("renamed to 'water'" in e for e in errors)
+    menu["sections"][0]["items"][0]["annotate"] = {"water": True}
+    assert validate(menu, cats) == []
+
+
+def test_duplicate_json_key_rejected(tmp_path):
+    menu_file = tmp_path / "dup.json"
+    menu_file.write_text(
+        '{"currency": "€", "currency": "$", "sections": []}',
+        encoding="utf-8")
+    r = subprocess.run([sys.executable, SCRIPT, "render",
+                        str(menu_file)], capture_output=True, text=True)
+    assert r.returncode == 3
+    assert "duplicate JSON key" in r.stderr
+    assert r.stdout == ""
+
+
+def test_cli_zh_not_chinese_exit_3(tmp_path):
+    # X1 at CLI level
+    menu_file = tmp_path / "x1.json"
+    menu_file.write_text(json.dumps(with_item(
+        {"original": "GRILLED OCTOPUS", "zh": "GRILLED OCTOPUS",
+         "price": 20})), encoding="utf-8")
+    r = subprocess.run([sys.executable, SCRIPT, "render",
+                        str(menu_file)], capture_output=True, text=True)
+    assert r.returncode == 3
+    assert "缺中文" in r.stderr
     assert r.stdout == ""
