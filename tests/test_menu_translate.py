@@ -588,7 +588,7 @@ def test_compound_keywords():
 def test_implicit_seafood_maybe_annotation():
     for original, zh in [("CAESAR SALAD", "凯撒沙拉"),
                          ("SALADE NICOISE", "尼斯沙拉"),
-                         ("PAELLA", "西班牙海鲜饭"),
+                         ("PAELLA", "西班牙饭"),
                          ("SPAGHETTI PUTTANESCA", "意面"),
                          ("VITELLO TONNATO", "小牛肉"),
                          ("TOM YUM SOUP", "冬阴功汤"),
@@ -736,3 +736,197 @@ def test_cli_zh_not_chinese_exit_3(tmp_path):
     assert r.returncode == 3
     assert "缺中文" in r.stderr
     assert r.stdout == ""
+
+
+# --- final-review fixes (Call2Claude, head 50674aa) ---
+
+def two_section_menu():
+    menu = base_menu()
+    menu["sections"].append(
+        {"title_zh": "甜品", "title_original": "DESSERTS",
+         "items": [{"original": "BROWNIE", "zh": "布朗尼", "price": 12}]})
+    return menu
+
+
+def test_pass_line_partial_expected_count_not_none_removed():
+    # P1: only section 1 declares; a dish deleted from section 3/2
+    # must not pass under a whole-menu "none removed" claim.
+    menu = two_section_menu()
+    menu["sections"][0]["expected_count"] = 1
+    assert validate(menu) == []
+    last = check_report(menu, SEAFOOD)[-1]
+    assert "none removed" not in last
+    assert "1/2 sections" in last and "1 section(s) undeclared" in last
+
+
+def test_pass_line_all_sections_declared_none_removed():
+    menu = two_section_menu()
+    menu["sections"][0]["expected_count"] = 1
+    menu["sections"][1]["expected_count"] = 1
+    assert validate(menu) == []
+    assert "none removed (expected_count matched)" \
+        in check_report(menu, SEAFOOD)[-1]
+
+
+def test_definite_beats_implicit():
+    # Generic definite words rank above the "可能含" tier.
+    out = render(with_item({"original": "SEAFOOD PAELLA",
+                            "zh": "海鲜饭", "price": 30}), SEAFOOD)
+    assert "【海鲜】" in out and "可能含" not in out
+    out = render(with_item({"original": "CAESAR SALAD",
+                            "zh": "凯撒沙拉配虾", "price": 25}), SEAFOOD)
+    assert "【海鲜·虾】" in out and "可能含" not in out
+
+
+def test_implicit_french_and_chinese_names():
+    for original, zh in [("SALADE CÉSAR", "沙拉"),
+                         ("GREEN SALAD", "凯撒沙拉"),
+                         ("GREEN SALAD", "尼斯沙拉"),
+                         ("SPICY SOUP", "冬阴功汤"),
+                         ("STEW", "泡菜锅"),
+                         ("TAPENADE", "橄榄酱"),
+                         ("PISSALADIÈRE", "洋葱派"),
+                         ("PAD THAI", "炒河粉"),
+                         ("LAKSA", "叻沙")]:
+        out = render(with_item({"original": original, "zh": zh,
+                                "price": 15}), SEAFOOD)
+        assert "可能含" in out and "请确认" in out, (original, zh, out)
+
+
+def test_more_false_positives_tightened():
+    # 卡芒贝尔 Camembert, 螺旋面 fusilli, roe deer venison: no seafood
+    for original, zh in [("CAMEMBERT ROTI", "烤卡芒贝尔"),
+                         ("FUSILLI", "螺旋面"),
+                         ("ROE DEER STEAK", "鹿肉排")]:
+        out = render(with_item({"original": original, "zh": zh,
+                                "price": 20}), SEAFOOD)
+        assert "【海鲜" not in out, (original, out)
+    # ...but a real 螺/贝 next to the false friend still annotates
+    out = render(with_item({"original": "SPECIAL", "zh": "螺旋面配田螺",
+                            "price": 18}), SEAFOOD)
+    assert "【海鲜·螺】" in out
+
+
+def test_scrub_is_per_keyword_not_global():
+    # pain d'épices: not spicy, but it IS flour -> gluten still hits
+    item = {"original": "PAIN D'ÉPICES", "zh": "姜饼", "price": 6}
+    spicy = categories({"preset": "spicy"})
+    assert "【辣" not in render(with_item(item), spicy)
+    gluten = categories({"preset": "gluten"})
+    assert "【麸质·面包】" in render(with_item(item), gluten)
+
+
+def test_french_seafood_words_added():
+    for original in ("BAR DE LIGNE", "BAR RÔTI", "CRUSTACÉS",
+                     "COQUILLAGES", "LOTTE", "RAIE", "ROUGET",
+                     "ENCORNET", "ÉCREVISSE", "ESPADON", "CATFISH",
+                     "TILAPIA", "NOIX DE ST. JACQUES"):
+        out = render(with_item({"original": original, "zh": "主菜",
+                                "price": 28}), SEAFOOD)
+        assert "【海鲜" in out, (original, out)
+    # bare BAR stays unannotated (ambiguous)
+    out = render(with_item({"original": "BAR SNACKS", "zh": "小吃",
+                            "price": 9}), SEAFOOD)
+    assert "【海鲜" not in out
+
+
+def test_zh_exempt_listed_and_counted_in_check():
+    menu = with_item({"original": "COCA-COLA", "zh": "COCA-COLA",
+                      "price": 5, "zh_exempt": True})
+    lines = check_report(menu, SEAFOOD)
+    assert any("zh_exempt: COCA-COLA" in line for line in lines)
+    assert any("1 dish(es) zh_exempt" in line for line in lines)
+    # no exemptions -> no noise
+    lines = check_report(base_menu(), SEAFOOD)
+    assert not any("zh_exempt" in line for line in lines)
+
+
+def test_config_keyword_detail_control_char_errors():
+    _, errors = load_config({"categories": [
+        {"id": "x", "label": "X", "keywords": [["foo", "a\nb"]]}]})
+    assert any("detail contains" in e for e in errors)
+    _, errors = load_config({"categories": [
+        {"id": "x", "label": "X", "keywords": [["fo\no", "y"]]}]})
+    assert any("keyword contains" in e for e in errors)
+
+
+def test_specific_before_generic_detail():
+    lactose = categories({"preset": "lactose"})
+    out = render(with_item({"original": "ICE CREAM", "zh": "冰淇淋",
+                            "price": 8}), lactose)
+    assert "【乳糖·冰淇淋】" in out
+    egg = categories({"preset": "egg"})
+    out = render(with_item({"original": "SALAD", "zh": "蛋黄酱沙拉",
+                            "price": 12}), egg)
+    assert "【蛋·蛋黄酱】" in out
+
+
+def test_usage_goes_to_stderr():
+    r = subprocess.run([sys.executable, SCRIPT, "bogus"],
+                       capture_output=True, text=True)
+    assert r.returncode == 3
+    assert r.stdout == ""
+    assert "Usage" in r.stderr
+
+
+def test_price_exponent_capped(tmp_path):
+    for price in ("1e400", "1e-400"):
+        menu_file = tmp_path / "big.json"
+        menu_file.write_text(
+            '{"currency": "€", "sections": [{"title_zh": "主菜",'
+            ' "title_original": "MAINS", "items": [{"original": "SOUP",'
+            f' "zh": "汤", "price": {price}' + '}]}]}',
+            encoding="utf-8")
+        r = subprocess.run([sys.executable, SCRIPT, "render",
+                            str(menu_file)], capture_output=True,
+                           text=True)
+        assert r.returncode == 3, price
+        assert "out of range" in r.stderr
+        assert r.stdout == ""
+
+
+def test_lone_surrogate_rejected_no_traceback(tmp_path):
+    menu_file = tmp_path / "surr.json"
+    menu_file.write_text(
+        '{"currency": "€", "sections": [{"title_zh": "主菜",'
+        ' "title_original": "MAINS", "items": [{"original": "SOUP",'
+        ' "zh": "\\ud800汤", "price": 9}]}]}', encoding="utf-8")
+    r = subprocess.run([sys.executable, SCRIPT, "render",
+                        str(menu_file)], capture_output=True, text=True)
+    assert r.returncode == 3
+    assert "control character" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert r.stdout == ""
+
+
+def test_unicode_line_separators_rejected():
+    for ch in ("\u2028", "\u2029", "\u0085"):
+        errors = validate(with_item({"original": "LAMB",
+                                     "zh": f"羊{ch}排", "price": 20}))
+        assert any("control character" in e for e in errors), repr(ch)
+
+
+def test_id_preset_mismatch_errors():
+    _, errors = load_config({"categories": [
+        {"id": "seafood", "preset": "lactose"}]})
+    assert any("different preset" in e for e in errors)
+    # renaming a preset to a non-preset id still works
+    cats = categories({"preset": "lactose", "id": "dairy",
+                       "label": "乳制品"})
+    assert cats[0]["id"] == "dairy"
+
+
+def test_noix_veau_muscade_not_walnut():
+    nuts = categories({"preset": "nuts"})
+    for original, zh in [("NOIX DE VEAU", "小牛肉"),
+                         ("NOIX DE MUSCADE", "肉豆蔻")]:
+        out = render(with_item({"original": original, "zh": zh,
+                                "price": 26}), nuts)
+        assert "【坚果" not in out, (original, out)
+    # plain noix still walnut, even beside an excluded phrase
+    out = render(with_item({"original": "SALADE AUX NOIX",
+                            "zh": "核桃沙拉", "price": 14}), nuts)
+    assert "【坚果·核桃】" in out
+    out = render(with_item({"original": "NOIX DE COCO ET NOIX",
+                            "zh": "椰子核桃", "price": 14}), nuts)
+    assert "【坚果·核桃】" in out

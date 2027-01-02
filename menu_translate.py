@@ -61,7 +61,11 @@ menu.json:
                                     // absent renders 未查 (checklist item)
   "expected_count": 32,             // optional; dish count counted from
                                     // the source menu -- mismatch is an
-                                    // error (proves none were dropped)
+                                    // error. check only claims "none
+                                    // removed" when this is declared or
+                                    // every section declares its own;
+                                    // partial declaration is reported
+                                    // as such, never upgraded
   "sections": [
     {"title_zh": "前菜", "title_original": "STARTERS",
      "expected_count": 7,           // optional, per section
@@ -76,7 +80,8 @@ menu.json:
 }
 
 Item fields: original (required), zh (required, must contain Chinese
-and differ from original unless "zh_exempt": true for brand names),
+and differ from original unless "zh_exempt": true for brand names --
+check lists and counts every exemption, so it cannot pass silently),
 price (number or explicit null) or price_text (string rendered as-is,
 for glass/bottle dual prices or market price; exactly one of the two),
 note (optional, rendered after the price), ingredients (optional, not
@@ -146,11 +151,16 @@ PRESETS = {
         ("turbot", "多宝鱼"), ("bream", "鲷鱼"), ("sole", "鳎鱼"),
         ("snapper", "鲷鱼"), ("hake", "鳕鱼"), ("eel", "鳗鱼"),
         ("herring", "鲱鱼"), ("abalone", "鲍鱼"), ("conch", "海螺"),
+        ("catfish", "鲶鱼"), ("tilapia", "罗非鱼"),
         ("whelk", "海螺"), ("caviar", "鱼子酱"), ("uni", "海胆"),
         ("roe", "鱼子"), ("cioppino", None), ("bouillabaisse", None),
         # French specifics
         ("saint-jacques", "扇贝"), ("saint jacques", "扇贝"),
         ("st-jacques", "扇贝"), ("st jacques", "扇贝"),
+        ("st. jacques", "扇贝"), ("crustaces", "甲壳类"),
+        ("coquillages", "贝类"), ("lotte", "鮟鱇鱼"), ("raie", "鳐鱼"),
+        ("rouget", "红鲻鱼"), ("encornet", "鱿鱼"),
+        ("ecrevisse", "小龙虾"), ("espadon", "剑鱼"),
         ("homard", "龙虾"), ("langouste", "龙虾"),
         ("langoustine", "鳌虾"), ("crevette", "虾"), ("gambas", "虾"),
         ("crabe", "蟹"), ("tourteau", "蟹"), ("huitre", "牡蛎"),
@@ -160,6 +170,8 @@ PRESETS = {
         ("lieu jaune", "鳕鱼"), ("merlu", "鳕鱼"), ("turbot", "多宝鱼"),
         ("dorade", "鲷鱼"), ("daurade", "鲷鱼"),
         ("filet de bar", "海鲈鱼"), ("loup de mer", "海鲈鱼"),
+        # bare "bar" is ambiguous (a bar / a counter), phrases only
+        ("bar de ligne", "海鲈鱼"), ("bar roti", "海鲈鱼"),
         ("poulpe", "章鱼"), ("calamar", "鱿鱼"), ("seiche", "墨鱼"),
         ("anchois", "凤尾鱼"), ("sardine", "沙丁鱼"),
         ("maquereau", "鲭鱼"), ("anguille", "鳗鱼"),
@@ -177,26 +189,40 @@ PRESETS = {
         ("蛏子", "蛏"), ("海螺", "海螺"), ("螃蟹", "蟹"),
         ("虾仁", "虾"), ("大虾", "虾"), ("明虾", "虾"),
         ("皮皮虾", "虾"), ("蚬", "蚬"), ("螺", "螺"),
-        # Implicit: classic dishes that usually contain seafood even
-        # when the name does not say so -- annotated as "可能含…，请确认",
-        # distinct from a definite match. Definite specifics above win.
+        # Generic words after the specifics, across all languages, so
+        # a specific ingredient in any language wins the detail over
+        # fish/鱼 etc. -- but BEFORE the implicit tier below: a dish
+        # that definitely says seafood/虾 (SEAFOOD PAELLA, 凯撒沙拉配虾)
+        # must not be downgraded to "可能含…，请确认".
+        ("fruits de mer", None), ("seafood", None), ("poisson", "鱼"),
+        ("fish", "鱼"), ("海鲜", None), ("鱼", "鱼"), ("虾", "虾"),
+        ("蟹", "蟹"), ("贝", "贝"), ("蚝", "牡蛎"), ("蛤", "蛤"),
+        # Implicit LAST: classic dishes that usually contain seafood
+        # even when the name does not say so -- annotated as
+        # "可能含…，请确认", distinct from a definite match. Any
+        # definite specific or generic word above wins over these.
         ("caesar", "可能含凤尾鱼，请确认"),
+        ("cesar", "可能含凤尾鱼，请确认"),  # SALADE CÉSAR folds to cesar
+        ("凯撒", "可能含凤尾鱼，请确认"),
         ("nicoise", "可能含金枪鱼/凤尾鱼，请确认"),
+        ("尼斯", "可能含金枪鱼/凤尾鱼，请确认"),
         ("paella", "可能含海鲜，请确认"),
         ("puttanesca", "可能含凤尾鱼，请确认"),
         ("tonnato", "可能含金枪鱼，请确认"),
         ("tom yum", "可能含虾，请确认"),
+        ("冬阴功", "可能含虾，请确认"),
         ("kimchi", "可能含虾酱，请确认"),
-        # Generic words LAST, across all languages, so a specific
-        # ingredient in any language wins the detail over fish/鱼 etc.
-        ("fruits de mer", None), ("seafood", None), ("poisson", "鱼"),
-        ("fish", "鱼"), ("海鲜", None), ("鱼", "鱼"), ("虾", "虾"),
-        ("蟹", "蟹"), ("贝", "贝"), ("蚝", "牡蛎"), ("蛤", "蛤"),
+        ("泡菜", "可能含虾酱，请确认"),
+        ("tapenade", "可能含凤尾鱼，请确认"),
+        ("pissaladiere", "可能含凤尾鱼，请确认"),
+        ("pad thai", "可能含虾，请确认"),
+        ("laksa", "可能含虾，请确认"),
     ]),
     "lactose": ("乳糖", [
         # English (common cheeses included; "butter" also hits peanut
         # butter -- override per dish if that matters)
-        ("lactose", None), ("buttermilk", "酪乳"), ("milk", "牛奶"),
+        ("lactose", None), ("ice cream", "冰淇淋"),
+        ("buttermilk", "酪乳"), ("milk", "牛奶"),
         ("cream", "奶油"), ("butter", "黄油"), ("cheese", "芝士"),
         ("cheddar", "切达芝士"), ("mozzarella", "马苏里拉"),
         ("parmesan", "帕玛森"), ("burrata", "布拉塔"),
@@ -206,7 +232,7 @@ PRESETS = {
         ("gruyere", "格鲁耶尔"), ("comte", "孔泰芝士"),
         ("paneer", "印度奶酪"), ("yogurt", "酸奶"), ("yoghurt", "酸奶"),
         ("whey", "乳清"), ("ghee", "酥油"), ("custard", "蛋奶冻"),
-        ("ice cream", "冰淇淋"), ("cheesecake", "芝士"),
+        ("cheesecake", "芝士"),
         ("cheeseburger", "芝士"), ("milkshake", "奶昔"),
         # French
         ("lactose", None), ("lait", "牛奶"), ("creme", "奶油"),
@@ -217,6 +243,7 @@ PRESETS = {
         ("奶油", "奶油"), ("黄油", "黄油"), ("芝士", "芝士"),
         ("奶酪", "奶酪"), ("酸奶", "酸奶"), ("炼乳", "炼乳"),
         ("奶粉", "奶粉"), ("乳清", "乳清"), ("酥油", "酥油"),
+        ("卡芒贝尔", "卡芒贝尔"),
         ("布拉塔", "布拉塔"), ("马苏里拉", "马苏里拉"),
         ("帕玛森", "帕玛森"),
     ]),
@@ -277,9 +304,10 @@ PRESETS = {
         ("mayonnaise", "蛋黄酱"), ("omelette", "煎蛋卷"),
         ("meringue", "蛋白霜"), ("aioli", "蒜泥蛋黄酱"),
         ("oeuf", None),
-        # Chinese (bare 蛋 last; 蛋糕/蛋挞 do contain egg)
-        ("鸡蛋", "鸡蛋"), ("蛋黄", "蛋黄"), ("蛋白", "蛋白"),
-        ("蛋液", "蛋液"), ("蛋黄酱", "蛋黄酱"), ("蛋", None),
+        # Chinese (bare 蛋 last; 蛋糕/蛋挞 do contain egg; 蛋黄酱 before
+        # 蛋黄 or the substring match never reaches the longer word)
+        ("蛋黄酱", "蛋黄酱"), ("鸡蛋", "鸡蛋"), ("蛋黄", "蛋黄"),
+        ("蛋白", "蛋白"), ("蛋液", "蛋液"), ("蛋", None),
     ]),
     "soy": ("大豆", [
         ("soybean", "大豆"), ("soy", None), ("soya", None),
@@ -322,16 +350,23 @@ def _fold(text):
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
-# Phrases scrubbed from the haystack before matching: they contain a
-# keyword substring but are not that ingredient (蟹味菇 is a mushroom,
-# 贝果 a bagel, pain d'épices gingerbread, œuf à la coque a soft egg).
-_SCRUB_PHRASES = ["蟹味菇", "贝果", "贝壳面", "贝夏梅酱", "贝夏梅",
-                  "pain d'epice", "a la coque"]
-# Keyword -> phrases that cancel that keyword (but not others in the
-# same dish): "noix de saint-jacques" is a scallop, not a walnut --
-# scrubbing the phrase would also hide the scallop from seafood.
+# Keyword -> phrases scrubbed from the haystack for THAT keyword only
+# (folded forms): they contain the keyword but are not that ingredient
+# (蟹味菇 is a mushroom, 贝果 a bagel, 卡芒贝尔 Camembert, 螺旋面 fusilli,
+# roe deer is venison, pain d'épices gingerbread, œuf à la coque a
+# soft egg, "noix de saint-jacques" a scallop not a walnut). Scrubbing
+# per keyword -- not globally -- keeps other categories working on
+# the same dish: pain d'épices still matches gluten's "pain" (it is
+# flour), and noix de saint-jacques still matches seafood's scallop.
 _KEYWORD_EXCLUSIONS = {
-    "noix": ["noix de saint", "noix de st", "noix de coco"],
+    "noix": ["noix de saint", "noix de st", "noix de coco",
+             "noix de veau", "noix de muscade"],
+    "coque": ["a la coque"],
+    "epice": ["pain d'epice"],
+    "roe": ["roe deer"],
+    "蟹": ["蟹味菇"],
+    "贝": ["贝果", "贝壳面", "贝夏梅酱", "贝夏梅", "卡芒贝尔"],
+    "螺": ["螺旋面", "螺旋藻"],
 }
 
 
@@ -377,6 +412,16 @@ def _parse_keywords(raw, where, errors):
             # keyword would build a regex matching every dish.
             errors.append(f"{where}.keywords[{i}] {keyword!r} folds to "
                           f"nothing matchable (no letters/digits)")
+            continue
+        # Keyword/detail are rendered (detail inside 【label·detail】):
+        # a newline in either would split one dish over two lines.
+        bad = False
+        for what, text in (("keyword", keyword), ("detail", detail)):
+            if text is not None and _has_control(text):
+                errors.append(f"{where}.keywords[{i}] {what} contains "
+                              f"a newline/control character: {text!r}")
+                bad = True
+        if bad:
             continue
         keywords.append((keyword, detail))
     return keywords
@@ -428,6 +473,16 @@ def load_config(config):
         # a silent replacement of the preset list.
         if preset_name is None and cat_id in PRESETS:
             preset_name = cat_id
+        elif preset_name is not None and cat_id in PRESETS \
+                and cat_id != preset_name:
+            # {"id": "seafood", "preset": "lactose"} would build a
+            # lactose category answering to "seafood" -- annotate
+            # overrides and labels would silently mean the wrong thing.
+            errors.append(f"{where}.id {cat_id!r} is a different preset "
+                          f"than {where}.preset {preset_name!r} -- "
+                          f"rename the category to a non-preset id or "
+                          f"drop the preset")
+            continue
         preset_label = preset_keywords = None
         if preset_name is not None:
             if preset_name not in PRESETS:
@@ -499,21 +554,22 @@ def detect_annotations(item, categories):
             haystack = _fold(" ".join(
                 str(item.get(k, "")) for k in ("original", "zh", "note",
                                                "ingredients")))
-            for phrase in _SCRUB_PHRASES:
-                haystack = haystack.replace(phrase, " ")
         for keyword, kw_detail in category["keywords"]:
             kw = _fold(keyword).strip()
             if not kw:
                 continue
-            if any(p in haystack
-                   for p in _KEYWORD_EXCLUSIONS.get(kw, ())):
-                continue
+            # Scrub this keyword's false-friend phrases from a copy,
+            # so other keywords/categories still see the full text
+            # (and a second, real occurrence still matches).
+            hay = haystack
+            for phrase in _KEYWORD_EXCLUSIONS.get(kw, ()):
+                hay = hay.replace(phrase, " ")
             if kw.isascii():
                 matched = re.search(
                     r"(?<![a-z])" + re.escape(kw) + r"s?(?![a-z])",
-                    haystack)
+                    hay)
             else:
-                matched = kw in haystack
+                matched = kw in hay
             if matched:
                 found.append((category, kw_detail, keyword))
                 break
@@ -530,7 +586,12 @@ _HAN_RE = re.compile(r"[一-鿿㐀-䶿]")
 
 
 def _has_control(text):
-    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+    # C0/C1-ish controls, DEL, Unicode line/paragraph separators and
+    # NEL (all render as line breaks), and lone surrogates (from JSON
+    # "\ud800"), which would crash UTF-8 output with a traceback.
+    return any(ord(c) < 32 or ord(c) == 127
+               or ord(c) in (0x85, 0x2028, 0x2029)
+               or 0xD800 <= ord(c) <= 0xDFFF for c in text)
 
 
 def _check_text(errors, where, value):
@@ -677,6 +738,18 @@ def validate(menu, categories=()):
                 elif float(item["price"]) < 0:
                     errors.append(f"{iwhere}.price is negative: "
                                   f"{item['price']!r}")
+                else:
+                    # Cap the magnitude: 1e400 would render 401 digits
+                    # (and a bigger exponent could exhaust memory);
+                    # 1e-400 renders just as long after the point.
+                    d = item["price"] if isinstance(item["price"],
+                                                    Decimal) \
+                        else Decimal(str(item["price"]))
+                    if d and not -6 <= d.adjusted() <= 9:
+                        errors.append(
+                            f"{iwhere}.price {item['price']!r} is out "
+                            f"of range for a menu price (exponent cap: "
+                            f"under 10^10, no smaller than 10^-6)")
             for field in ("note", "ingredients"):
                 if field in item and not isinstance(item[field], str):
                     errors.append(f"{iwhere}.{field} is not a string: "
@@ -766,9 +839,15 @@ def check_report(menu, categories=()):
     lines = []
     total = 0
     per_category = {c["id"]: 0 for c in categories}
+    exempt_dishes = []
+    exempt_sections = []
     for section in menu["sections"]:
+        if section.get("title_zh_exempt"):
+            exempt_sections.append(section["title_original"].strip())
         for item in section["items"]:
             total += 1
+            if item.get("zh_exempt"):
+                exempt_dishes.append(item["original"].strip())
             for category, detail, keyword in detect_annotations(
                     item, categories):
                 per_category[category["id"]] += 1
@@ -776,6 +855,18 @@ def check_report(menu, categories=()):
                 lines.append(
                     f"  {item['original'].strip()} -> "
                     f"{_annotation_label(category, detail)} ({how})")
+    # Exemptions bypass the Chinese check: list and count them so a
+    # menu full of zh_exempt cannot pass silently.
+    for name in exempt_dishes:
+        lines.append(f"  zh_exempt: {name} (zh kept as-is, Chinese "
+                     f"check bypassed)")
+    for name in exempt_sections:
+        lines.append(f"  title_zh_exempt: {name} (title_zh kept "
+                     f"as-is, Chinese check bypassed)")
+    if exempt_dishes or exempt_sections:
+        lines.append(f"WARN: {len(exempt_dishes)} dish(es) zh_exempt, "
+                     f"{len(exempt_sections)} section(s) "
+                     f"title_zh_exempt -- listed above")
     rating = menu.get("google_rating")
     if rating is None:
         lines.append("WARN: google_rating missing -- check the "
@@ -784,13 +875,22 @@ def check_report(menu, categories=()):
         lines.append(f"WARN: Google rating {_fmt_price(rating)} < 4 -- "
                      f"remind the user")
     annotated = sum(per_category.values())
-    # Only claim "none removed" when an expected_count was declared
-    # (and matched, or validate() would have failed): without one the
-    # tool cannot know whether dishes were dropped upstream.
-    declared = menu.get("expected_count") is not None or any(
-        s.get("expected_count") is not None for s in menu["sections"])
-    suffix = ", none removed (expected_count matched)." if declared \
-        else "."
+    # Only claim "none removed" when the count proof covers the whole
+    # menu: a top-level expected_count, or one on EVERY section (all
+    # matched, or validate() would have failed). One section declaring
+    # proves nothing about the others -- a dish deleted from an
+    # undeclared section must not pass under that claim.
+    sections = menu["sections"]
+    undeclared = sum(1 for s in sections
+                     if s.get("expected_count") is None)
+    if menu.get("expected_count") is not None or undeclared == 0:
+        suffix = ", none removed (expected_count matched)."
+    elif undeclared < len(sections):
+        suffix = (f", expected_count declared for "
+                  f"{len(sections) - undeclared}/{len(sections)} "
+                  f"sections ({undeclared} section(s) undeclared).")
+    else:
+        suffix = "."
     if categories:
         breakdown = ", ".join(
             f"{c['label']} {per_category[c['id']]}" for c in categories)
@@ -827,7 +927,7 @@ def _read_json(path, what):
 def main(argv):
     args = argv[1:]
     if not args or args[0] not in ("render", "check"):
-        print(__doc__)
+        print(__doc__, file=sys.stderr)
         return 3
     command, rest = args[0], args[1:]
     menu_path = config_path = None
@@ -841,10 +941,10 @@ def main(argv):
             menu_path = rest[i]
             i += 1
         else:
-            print(__doc__)
+            print(__doc__, file=sys.stderr)
             return 3
     if menu_path is None:
-        print(__doc__)
+        print(__doc__, file=sys.stderr)
         return 3
     try:
         menu = _read_json(menu_path, "menu")
@@ -868,11 +968,18 @@ def main(argv):
         for e in errors:
             print(f"FAIL: {e}", file=sys.stderr)
         return 3
-    if command == "render":
-        sys.stdout.write(render(menu, categories))
-    else:
-        for line in check_report(menu, categories):
-            print(line)
+    try:
+        if command == "render":
+            sys.stdout.write(render(menu, categories))
+        else:
+            for line in check_report(menu, categories):
+                print(line)
+    except UnicodeEncodeError as e:
+        # Belt and braces (validate rejects lone surrogates in text
+        # fields): never die with a traceback on output encoding.
+        print(f"FAIL: output is not encodable as UTF-8: {e}",
+              file=sys.stderr)
+        return 3
     return 0
 
 
