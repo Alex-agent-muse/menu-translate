@@ -771,7 +771,7 @@ def validate(menu, categories=()):
                 _check_text(errors, f"{iwhere}.{field}", item.get(field))
             if "image_url" in item:
                 v=item["image_url"]
-                if not isinstance(v,str) or not v.startswith(("https://","http://")):
+                if not isinstance(v,str) or not v.startswith("https://") or any(c.isspace() for c in v) or len(v)<=8:
                     errors.append(f"{iwhere}.image_url must be http(s) URL")
                 if item.get("image_source") not in ("official","restaurant","similar"):
                     errors.append(f"{iwhere}.image_source must be official/restaurant/similar when image_url given")
@@ -950,21 +950,22 @@ def _read_json(path, what):
         return json.load(f, **kwargs)
 
 
-IMAGE_SOURCE_LABEL={"official":"官方图","restaurant":"本店实拍","similar":"同类图"}
+IMAGE_SOURCE_LABEL={"official":"官方图","restaurant":"本店实拍","similar":"同类图·非本店"}
 def render_html(menu,categories=()):
     import html as _h
     cur=menu["currency"].strip(); out=[]
     out.append("<style>.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}.c img{width:100%;height:110px;object-fit:cover;border-radius:8px}.c{font-size:14px;line-height:1.4}.b{font-size:11px;border:1px solid var(--hatch-widget-border);border-radius:4px;padding:0 4px}h4{margin:14px 0 6px}</style>")
     out.append(f"<div style=\"box-sizing:border-box;color:var(--hatch-widget-text)\"><h3 style=\"margin:0\">{_h.escape(menu.get('restaurant',''))} 完整配图菜单</h3>")
-    r=menu.get("google_rating"); out.append(f"<p>Google 评分 {r if r is not None else '未查'}</p>")
+    r=menu.get("google_rating"); out.append(f"<p>⚠ Google 评分 {_fmt_price(r)}（&lt;4，提醒）</p>" if r is not None and float(r)<4 else f"<p>Google 评分 {_fmt_price(r) if r is not None else '未查'}</p>")
     for sec in menu["sections"]:
         out.append(f"<h4>{_h.escape(sec['title_zh'])} {_h.escape(sec['title_original'])}</h4><div class=g>")
         for it in sec["items"]:
-            price=it.get("price_text") or (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
-            ann="".join(_annotation_label(c,d) for c,d,_ in detect_annotations(it,categories))
+            price=_h.escape(it["price_text"]) if it.get("price_text") else (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
+            ann=_h.escape("".join(_annotation_label(c,d) for c,d,_ in detect_annotations(it,categories)))
             img=f"<img src=\"{_h.escape(it['image_url'],quote=True)}\">" if it.get("image_url") else ""
             badge=f" <span class=b>{IMAGE_SOURCE_LABEL[it['image_source']]}</span>" if it.get("image_url") else " <span class=b>无图</span>"
-            out.append(f"<div class=c>{img}{_h.escape(it['original'])} {_h.escape(it['zh'])} {price}{ann}{badge}</div>")
+            note=f"（{_h.escape(it['note'].strip())}）" if it.get("note") else ""
+            out.append(f"<div class=c>{img}{_h.escape(it['original'].strip())} {_h.escape(it['zh'].strip())} {price}{note}{ann}{badge}</div>")
         out.append("</div>")
     out.append("</div>"); return "\n".join(out)
 
@@ -1013,6 +1014,8 @@ def main(argv):
             print(f"FAIL: {e}", file=sys.stderr)
         return 3
     try:
+        if command == "render-html" and "expected_count" not in menu:
+            print("FAIL: render-html requires top-level expected_count",file=sys.stderr); return 3
         if command == "render-html":
             sys.stdout.write(render_html(menu, categories))
         elif command == "render":
