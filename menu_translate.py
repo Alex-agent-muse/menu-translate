@@ -1002,7 +1002,6 @@ def render_pdf(menu,categories,out):
         c.setFillColor(NAVY);c.setFont("CJK",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
         c.setStrokeColor(GOLD);c.setLineWidth(1.2);c.line(15*mm,y-2*mm,W-15*mm,y-2*mm);y-=8*mm
         for it in sec["items"]:
-            if y<80*mm:newpage()
             x=15*mm+col*92*mm
             from reportlab.pdfbase.pdfmetrics import stringWidth as _sw
             _tx=x+41*mm if it.get("image_url") else x+4*mm;_tw=(x+84*mm)-_tx
@@ -1016,6 +1015,8 @@ def render_pdf(menu,categories,out):
             _badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
             _h=max(40*mm,10*mm+_nl(it["zh"],10)*4*mm+_nl(it["original"],7.5)*3.2*mm+_nl(_price,11)*5*mm+_nl(_badge+_ann+(it.get("note") or ""),7.5)*3.2*mm)
             globals()["_rowh"]=max(globals().get("_rowh",0),_h)
+            if y-_h+2*mm<12*mm:
+                newpage()
             c.setFillColor(white);c.roundRect(x,y-_h+2*mm,86*mm,_h,3*mm,stroke=0,fill=1)
             badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
             if it.get("image_url"):
