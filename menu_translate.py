@@ -981,7 +981,10 @@ def render_pdf(menu,categories,out):
         from PIL import Image
     except ImportError:
         print("FAIL: render-pdf needs reportlab+Pillow",file=sys.stderr); return 3
-    pdfmetrics.registerFont(TTFont("CJK","/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf")) if os.path.exists("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf") else (_ for _ in ()).throw(SystemExit("FAIL CJK font not found"))
+    _fps=[os.environ.get("MENU_FONT",""),str(__import__("pathlib").Path.home()/"workspace/fonts/NotoSansSC-Regular.ttf"),"/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf"]
+    _fp=next((x for x in _fps if x and os.path.exists(x)),None)
+    if not _fp: print("FAIL: Simplified Chinese TTF not found, set MENU_FONT",file=sys.stderr); return 3
+    pdfmetrics.registerFont(TTFont("CJK",_fp))
     W,H=A4;c=canvas.Canvas(out,pagesize=A4)
     NAVY=HexColor("#1a2a4a");GOLD=HexColor("#c9a227");BG=HexColor("#faf7f0");GREY=HexColor("#666666")
     def bg():
