@@ -973,42 +973,57 @@ def render_pdf(menu,categories,out):
     try:
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.units import mm
+        from reportlab.lib.colors import HexColor,white
         from reportlab.pdfgen import canvas
         from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
-        import urllib.request, tempfile, os
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        import urllib.request,tempfile,os,io
+        from PIL import Image
     except ImportError:
-        print("FAIL: render-pdf needs reportlab (pip install reportlab)",file=sys.stderr); return 3
-    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        print("FAIL: render-pdf needs reportlab+Pillow",file=sys.stderr); return 3
     pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
-    c=canvas.Canvas(out,pagesize=A4); W,H=A4; y=H-15*mm
-    def line(t,size=11,bold=False):
-        nonlocal y
-        if y<18*mm: c.showPage(); y=H-15*mm
-        c.setFont("STSong-Light",size); c.drawString(15*mm,y,t[:90]); y-= (size+4)*0.45*mm*2
-    line(f"{menu.get('restaurant','')} 完整配图菜单",16)
-    r=menu.get("google_rating"); line(f"Google 评分 {r}" + (" ⚠<4" if r is not None and float(r)<4 else ""))
-    cur=menu["currency"].strip()
+    W,H=A4;c=canvas.Canvas(out,pagesize=A4)
+    NAVY=HexColor("#1a2a4a");GOLD=HexColor("#c9a227");BG=HexColor("#faf7f0");GREY=HexColor("#666666")
+    def bg():
+        c.setFillColor(BG);c.rect(0,0,W,H,stroke=0,fill=1)
+    bg();c.setFillColor(NAVY);c.rect(0,H-32*mm,W,32*mm,stroke=0,fill=1)
+    c.setFillColor(white);c.setFont("STSong-Light",20);c.drawCentredString(W/2,H-16*mm,menu.get("restaurant",""))
+    c.setFillColor(GOLD);c.setFont("STSong-Light",11)
+    r=menu.get("google_rating");c.drawCentredString(W/2,H-24*mm,f"完整配图菜单 · Google {r}"+(" ⚠<4" if r is not None and float(r)<4 else ""))
+    y=H-42*mm;cur=menu["currency"].strip();col=0
+    def newpage():
+        nonlocal y,col;c.showPage();bg();y=H-18*mm;col=0
     for sec in menu["sections"]:
-        y-=4*mm; line(f"{sec['title_zh']} {sec['title_original']}",13)
+        if col: y-=46*mm;col=0
+        if y<30*mm:newpage()
+        c.setFillColor(NAVY);c.setFont("STSong-Light",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
+        c.setStrokeColor(GOLD);c.setLineWidth(1.2);c.line(15*mm,y-2*mm,W-15*mm,y-2*mm);y-=8*mm
         for it in sec["items"]:
-            price=it.get("price_text") or (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
-            ann="".join(_annotation_label(cc,d) for cc,d,_ in detect_annotations(it,categories))
+            if y<52*mm:newpage()
+            x=15*mm+col*92*mm
+            c.setFillColor(white);c.roundRect(x,y-38*mm,86*mm,40*mm,3*mm,stroke=0,fill=1)
             badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
             if it.get("image_url"):
-                if y<55*mm: c.showPage(); y=H-15*mm
                 try:
                     req=urllib.request.Request(it["image_url"],headers={"User-Agent":"Mozilla/5.0"})
                     data=urllib.request.urlopen(req,timeout=15).read()
-                    with tempfile.NamedTemporaryFile(delete=False,suffix=".jpg") as f: tmp=f.name
-                    from PIL import Image; import io
-                    im=Image.open(io.BytesIO(data)).convert("RGB"); im.thumbnail((600,600)); im.save(tmp,quality=75)
-                    c.drawImage(tmp,15*mm,y-32*mm,width=45*mm,height=32*mm,preserveAspectRatio=True,mask="auto"); os.unlink(tmp)
-                except Exception: pass
-                c.setFont("STSong-Light",11); c.drawString(63*mm,y-8*mm,f"{it['original']} {it['zh']} {price}{ann} [{badge}]"[:70]); y-=36*mm
-            else:
-                line(f"{it['original']} {it['zh']} {price}{ann} [{badge}]")
-    c.save(); print(out); return 0
+                    im=Image.open(io.BytesIO(data)).convert("RGB");im.thumbnail((500,500))
+                    with tempfile.NamedTemporaryFile(delete=False,suffix=".jpg") as f:tmp=f.name
+                    im.save(tmp,quality=72);c.drawImage(tmp,x+3*mm,y-30*mm,width=36*mm,height=28*mm,preserveAspectRatio=True,anchor="c",mask="auto");os.unlink(tmp)
+                except Exception:pass
+            tx=x+41*mm if it.get("image_url") else x+4*mm
+            price=it.get("price_text") or (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
+            ann="".join(_annotation_label(cc,d) for cc,d,_ in detect_annotations(it,categories))
+            c.setFillColor(NAVY);c.setFont("STSong-Light",10);c.drawString(tx,y-6*mm,it["zh"][:16])
+            c.setFillColor(GREY);c.setFont("STSong-Light",7.5);c.drawString(tx,y-11*mm,it["original"][:34])
+            c.setFillColor(GOLD);c.setFont("STSong-Light",11);c.drawString(tx,y-18*mm,price)
+            c.setFillColor(HexColor("#2e7d32") if "真实" in badge else HexColor("#b26a00"));c.setFont("STSong-Light",7.5)
+            c.drawString(tx,y-24*mm,badge+(" "+ann if ann else ""))
+            col+=1
+            if col==2:col=0;y-=46*mm
+        if col:y-=46*mm;col=0
+        y-=4*mm
+    c.save();print(out);return 0
 
 def main(argv):
     args = argv[1:]
