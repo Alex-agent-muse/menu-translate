@@ -360,7 +360,8 @@ def _fold(text):
 # Keyword -> phrases scrubbed from the haystack for THAT keyword only
 # (folded forms): they contain the keyword but are not that ingredient
 # (蟹味菇 is a mushroom, 贝果 a bagel, 卡芒贝尔 Camembert, 螺旋面 fusilli,
-# roe deer is venison, pain d'épices gingerbread, œuf à la coque a
+# 威尼斯沙拉 Venice not Nice, roe deer is venison, pain d'épices
+# gingerbread, œuf à la coque a
 # soft egg, "noix de saint-jacques" a scallop not a walnut). Scrubbing
 # per keyword -- not globally -- keeps other categories working on
 # the same dish: pain d'épices still matches gluten's "pain" (it is
@@ -374,6 +375,12 @@ _KEYWORD_EXCLUSIONS = {
     "蟹": ["蟹味菇"],
     "贝": ["贝果", "贝壳面", "贝夏梅酱", "贝夏梅", "卡芒贝尔"],
     "螺": ["螺旋面", "螺旋藻"],
+    # 威尼斯沙拉/威尼斯式沙拉 contain 尼斯沙拉/尼斯式沙拉 as a
+    # substring; scrubbing 威尼斯 for these keywords only leaves a
+    # real 尼斯沙拉 elsewhere in the same dish still matching.
+    "尼斯沙拉": ["威尼斯"],
+    "尼斯式沙拉": ["威尼斯"],
+    "尼斯色拉": ["威尼斯"],
 }
 
 

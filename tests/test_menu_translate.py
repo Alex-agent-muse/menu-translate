@@ -795,6 +795,17 @@ def test_venice_not_nicoise_and_bar_phrases_and_crustace():
         out = render(with_item({"original": "GREEN SALAD",
                                 "zh": zh, "price": 20}), SEAFOOD)
         assert "可能含" in out, (zh, out)
+    # 威尼斯沙拉/威尼斯式沙拉/威尼斯色拉 contain the 尼斯 keywords
+    # as substrings; per-keyword 威尼斯 scrub keeps them unannotated,
+    # while a real 尼斯沙拉 beside one still matches.
+    for zh in ["威尼斯沙拉", "威尼斯式沙拉", "威尼斯色拉"]:
+        out = render(with_item({"original": "GREEN SALAD",
+                                "zh": zh, "price": 20}), SEAFOOD)
+        assert "【海鲜" not in out, (zh, out)
+    out = render(with_item({"original": "GREEN SALAD",
+                            "zh": "威尼斯沙拉配尼斯沙拉", "price": 20}),
+                 SEAFOOD)
+    assert "可能含" in out, out
     # Q3: common bar preparations annotate; bare bar does not.
     for original in ["BAR GRILLÉ", "BAR EN CROÛTE DE SEL",
                      "BAR SAUVAGE", "BAR VAPEUR"]:
