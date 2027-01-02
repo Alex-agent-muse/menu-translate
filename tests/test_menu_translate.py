@@ -760,12 +760,53 @@ def test_pass_line_partial_expected_count_not_none_removed():
 
 
 def test_pass_line_all_sections_declared_none_removed():
+    # Q1: per-section counts alone cannot prove a whole section was
+    # not deleted -- only a top-level expected_count may claim the
+    # whole-menu "none removed (expected_count matched)".
     menu = two_section_menu()
     menu["sections"][0]["expected_count"] = 1
     menu["sections"][1]["expected_count"] = 1
     assert validate(menu) == []
+    last = check_report(menu, SEAFOOD)[-1]
+    assert "none removed (expected_count matched)" not in last
+    assert "none removed within declared sections" in last
+    assert "section count itself not verified" in last
+    # Deleting a whole section still passes the remaining counts,
+    # but the PASS line must not claim whole-menu none removed.
+    del menu["sections"][1]
+    assert validate(menu) == []
+    last = check_report(menu, SEAFOOD)[-1]
+    assert "none removed (expected_count matched)" not in last
+    assert "section count itself not verified" in last
+    # Top-level declaration is the only whole-menu proof.
+    menu["expected_count"] = 1
     assert "none removed (expected_count matched)" \
         in check_report(menu, SEAFOOD)[-1]
+
+
+def test_venice_not_nicoise_and_bar_phrases_and_crustace():
+    # Q2: 威尼斯 (Venice) must not hit the 尼斯 implicit tier,
+    # while 尼斯沙拉 still does.
+    out = render(with_item({"original": "VENICE STYLE PASTA",
+                            "zh": "威尼斯风味意面", "price": 20}),
+                 SEAFOOD)
+    assert "【海鲜" not in out, out
+    out = render(with_item({"original": "GREEN SALAD",
+                            "zh": "尼斯沙拉", "price": 20}), SEAFOOD)
+    assert "可能含" in out, out
+    # Q3: common bar preparations annotate; bare bar does not.
+    for original in ["BAR GRILLÉ", "BAR EN CROÛTE DE SEL",
+                     "BAR SAUVAGE", "BAR VAPEUR"]:
+        out = render(with_item({"original": original, "zh": "招牌菜",
+                                "price": 32}), SEAFOOD)
+        assert "【海鲜·海鲈鱼】" in out, (original, out)
+    out = render(with_item({"original": "BAR SNACKS", "zh": "酒吧小吃",
+                            "price": 10}), SEAFOOD)
+    assert "【海鲜" not in out, out
+    # Q4: singular crustacé hits, not only crustacés.
+    out = render(with_item({"original": "CRUSTACÉ DU JOUR",
+                            "zh": "今日甲壳类", "price": 28}), SEAFOOD)
+    assert "【海鲜·甲壳类】" in out, out
 
 
 def test_definite_beats_implicit():

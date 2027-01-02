@@ -158,6 +158,7 @@ PRESETS = {
         ("saint-jacques", "扇贝"), ("saint jacques", "扇贝"),
         ("st-jacques", "扇贝"), ("st jacques", "扇贝"),
         ("st. jacques", "扇贝"), ("crustaces", "甲壳类"),
+        ("crustace", "甲壳类"),
         ("coquillages", "贝类"), ("lotte", "鮟鱇鱼"), ("raie", "鳐鱼"),
         ("rouget", "红鲻鱼"), ("encornet", "鱿鱼"),
         ("ecrevisse", "小龙虾"), ("espadon", "剑鱼"),
@@ -172,6 +173,9 @@ PRESETS = {
         ("filet de bar", "海鲈鱼"), ("loup de mer", "海鲈鱼"),
         # bare "bar" is ambiguous (a bar / a counter), phrases only
         ("bar de ligne", "海鲈鱼"), ("bar roti", "海鲈鱼"),
+        ("bar grille", "海鲈鱼"), ("bar en croute de sel", "海鲈鱼"),
+        ("bar sauvage", "海鲈鱼"), ("bar vapeur", "海鲈鱼"),
+        ("bar poele", "海鲈鱼"), ("bar entier", "海鲈鱼"),
         ("poulpe", "章鱼"), ("calamar", "鱿鱼"), ("seiche", "墨鱼"),
         ("anchois", "凤尾鱼"), ("sardine", "沙丁鱼"),
         ("maquereau", "鲭鱼"), ("anguille", "鳗鱼"),
@@ -205,7 +209,8 @@ PRESETS = {
         ("cesar", "可能含凤尾鱼，请确认"),  # SALADE CÉSAR folds to cesar
         ("凯撒", "可能含凤尾鱼，请确认"),
         ("nicoise", "可能含金枪鱼/凤尾鱼，请确认"),
-        ("尼斯", "可能含金枪鱼/凤尾鱼，请确认"),
+        # bare 尼斯 would hit 威尼斯 (Venice); require 沙拉
+        ("尼斯沙拉", "可能含金枪鱼/凤尾鱼，请确认"),
         ("paella", "可能含海鲜，请确认"),
         ("puttanesca", "可能含凤尾鱼，请确认"),
         ("tonnato", "可能含金枪鱼，请确认"),
@@ -875,16 +880,20 @@ def check_report(menu, categories=()):
         lines.append(f"WARN: Google rating {_fmt_price(rating)} < 4 -- "
                      f"remind the user")
     annotated = sum(per_category.values())
-    # Only claim "none removed" when the count proof covers the whole
-    # menu: a top-level expected_count, or one on EVERY section (all
-    # matched, or validate() would have failed). One section declaring
-    # proves nothing about the others -- a dish deleted from an
-    # undeclared section must not pass under that claim.
+    # Only claim "none removed" with a top-level expected_count:
+    # per-section counts, even on every section present, cannot prove
+    # a whole section was not deleted. All-sections-declared only
+    # proves no dish was removed within the sections that remain.
     sections = menu["sections"]
     undeclared = sum(1 for s in sections
                      if s.get("expected_count") is None)
-    if menu.get("expected_count") is not None or undeclared == 0:
+    if menu.get("expected_count") is not None:
         suffix = ", none removed (expected_count matched)."
+    elif undeclared == 0:
+        suffix = (", none removed within declared sections "
+                  "(section count itself not verified -- declare a "
+                  "top-level expected_count to prove no whole section "
+                  "was removed).")
     elif undeclared < len(sections):
         suffix = (f", expected_count declared for "
                   f"{len(sections) - undeclared}/{len(sections)} "
