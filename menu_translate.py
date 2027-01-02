@@ -989,7 +989,7 @@ def render_pdf(menu,categories,out):
     bg();c.setFillColor(NAVY);c.rect(0,H-32*mm,W,32*mm,stroke=0,fill=1)
     c.setFillColor(white);c.setFont("STSong-Light",20);c.drawCentredString(W/2,H-16*mm,menu.get("restaurant",""))
     c.setFillColor(GOLD);c.setFont("STSong-Light",11)
-    r=menu.get("google_rating");c.drawCentredString(W/2,H-24*mm,f"完整配图菜单 · Google {r}"+(" ⚠<4" if r is not None and float(r)<4 else ""))
+    r=menu.get("google_rating");c.drawCentredString(W/2,H-24*mm,"完整配图菜单 · Google "+(_fmt_price(r) if r is not None else "未查")+(" ⚠<4提醒" if r is not None and float(r)<4 else ""))
     y=H-42*mm;cur=menu["currency"].strip();col=0
     def newpage():
         nonlocal y,col;c.showPage();bg();y=H-18*mm;col=0
@@ -1010,7 +1010,7 @@ def render_pdf(menu,categories,out):
                     im=Image.open(io.BytesIO(data)).convert("RGB");im.thumbnail((500,500))
                     with tempfile.NamedTemporaryFile(delete=False,suffix=".jpg") as f:tmp=f.name
                     im.save(tmp,quality=72);c.drawImage(tmp,x+3*mm,y-30*mm,width=36*mm,height=28*mm,preserveAspectRatio=True,anchor="c",mask="auto");os.unlink(tmp)
-                except Exception:pass
+                except Exception:badge="图片获取失败"
             tx=x+41*mm if it.get("image_url") else x+4*mm
             price=it.get("price_text") or (f"{cur}{_fmt_price(it['price'])}" if it.get("price") is not None else "未标价")
             ann="".join(_annotation_label(cc,d) for cc,d,_ in detect_annotations(it,categories))
@@ -1018,7 +1018,7 @@ def render_pdf(menu,categories,out):
             c.setFillColor(GREY);c.setFont("STSong-Light",7.5);c.drawString(tx,y-11*mm,it["original"][:34])
             c.setFillColor(GOLD);c.setFont("STSong-Light",11);c.drawString(tx,y-18*mm,price)
             c.setFillColor(HexColor("#2e7d32") if "真实" in badge else HexColor("#b26a00"));c.setFont("STSong-Light",7.5)
-            c.drawString(tx,y-24*mm,badge+(" "+ann if ann else ""))
+            c.drawString(tx,y-24*mm,badge+(" "+ann if ann else "")+(f" ({it['note']})" if it.get("note") else ""))
             col+=1
             if col==2:col=0;y-=46*mm
         if col:y-=46*mm;col=0
