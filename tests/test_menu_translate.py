@@ -759,7 +759,7 @@ def test_pass_line_partial_expected_count_not_none_removed():
     assert "1/2 sections" in last and "1 section(s) undeclared" in last
 
 
-def test_pass_line_all_sections_declared_none_removed():
+def test_pass_line_all_sections_declared_only_within_sections():
     # Q1: per-section counts alone cannot prove a whole section was
     # not deleted -- only a top-level expected_count may claim the
     # whole-menu "none removed (expected_count matched)".
@@ -791,9 +791,10 @@ def test_venice_not_nicoise_and_bar_phrases_and_crustace():
                             "zh": "威尼斯风味意面", "price": 20}),
                  SEAFOOD)
     assert "【海鲜" not in out, out
-    out = render(with_item({"original": "GREEN SALAD",
-                            "zh": "尼斯沙拉", "price": 20}), SEAFOOD)
-    assert "可能含" in out, out
+    for zh in ["尼斯沙拉", "尼斯式沙拉", "尼斯色拉"]:
+        out = render(with_item({"original": "GREEN SALAD",
+                                "zh": zh, "price": 20}), SEAFOOD)
+        assert "可能含" in out, (zh, out)
     # Q3: common bar preparations annotate; bare bar does not.
     for original in ["BAR GRILLÉ", "BAR EN CROÛTE DE SEL",
                      "BAR SAUVAGE", "BAR VAPEUR"]:
