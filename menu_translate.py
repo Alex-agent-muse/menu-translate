@@ -997,14 +997,26 @@ def render_pdf(menu,categories,out):
     def newpage():
         nonlocal y,col;c.showPage();bg();y=H-18*mm;col=0
     for sec in menu["sections"]:
-        if col: y-=58*mm;col=0
+        if col: y-=globals().pop("_rowh",52*mm)+6*mm;col=0
         if y<30*mm:newpage()
         c.setFillColor(NAVY);c.setFont("CJK",14);c.drawString(15*mm,y,f"{sec['title_zh']}  {sec['title_original']}")
         c.setStrokeColor(GOLD);c.setLineWidth(1.2);c.line(15*mm,y-2*mm,W-15*mm,y-2*mm);y-=8*mm
         for it in sec["items"]:
             if y<64*mm:newpage()
             x=15*mm+col*92*mm
-            c.setFillColor(white);c.roundRect(x,y-50*mm,86*mm,52*mm,3*mm,stroke=0,fill=1)
+            from reportlab.pdfbase.pdfmetrics import stringWidth as _sw
+            _tx=x+41*mm if it.get("image_url") else x+4*mm;_tw=(x+84*mm)-_tx
+            def _nl(t,sz):
+                n=1;cur=""
+                for ch in t:
+                    if _sw(cur+ch,"CJK",sz)>_tw and cur:n+=1;cur=ch
+                    else:cur+=ch
+                return n
+            _price=it.get("price_text") or "x";_ann="".join(_annotation_label(cc,d) for cc,d,_ in detect_annotations(it,categories))
+            _badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
+            _h=max(40*mm,10*mm+_nl(it["zh"],10)*4*mm+_nl(it["original"],7.5)*3.2*mm+_nl(_price,11)*5*mm+_nl(_badge+_ann+(it.get("note") or ""),7.5)*3.2*mm)
+            globals()["_rowh"]=max(globals().get("_rowh",0),_h)
+            c.setFillColor(white);c.roundRect(x,y-_h+2*mm,86*mm,_h,3*mm,stroke=0,fill=1)
             badge=IMAGE_SOURCE_LABEL[it["image_source"]] if it.get("image_url") else "无图"
             if it.get("image_url"):
                 try:
@@ -1038,8 +1050,8 @@ def render_pdf(menu,categories,out):
             for ln in wrap(badge+(" "+ann if ann else "")+(f" ({it['note']})" if it.get("note") else ""),7.5):
                 c.setFont("CJK",7.5);c.drawString(tx,yy,ln);yy-=3.2*mm
             col+=1
-            if col==2:col=0;y-=58*mm
-        if col:y-=58*mm;col=0
+            if col==2:col=0;y-=globals().pop("_rowh",52*mm)+6*mm
+        if col:y-=globals().pop("_rowh",52*mm)+6*mm;col=0
         y-=4*mm
     c.save();print(out);return 0
 
